@@ -6,3 +6,4 @@ python-dotenv
 whitenoise
 pillow
 cloudinary
+django-cors-headers
