@@ -7,6 +7,8 @@ urlpatterns = [
     path('admin/', admin.site.urls),
     path('', include('home.urls')),
     path('accounts/', include('accounts.urls')),
+    # Autentikasi JSON untuk aplikasi mobile Flutter (pbp_django_auth)
+    path('auth/', include('accounts.auth_urls')),
     path('digital-wardrobe/', include('digital_wardrobe.urls')),
     path('items-for-swap/', include('items_for_swap.urls')),
     path('swap-requests/', include('swap_requests.urls')),

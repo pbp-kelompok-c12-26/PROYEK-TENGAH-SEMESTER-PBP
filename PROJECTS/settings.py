@@ -37,9 +37,27 @@ if PRODUCTION and not os.getenv('SECRET_KEY'):
 # Otomatis: True di laptop (pesan error lengkap), False di PWS (detail error tidak ditampilkan).
 DEBUG = not PRODUCTION
 
-ALLOWED_HOSTS = ["localhost", "127.0.0.1", "stephanie-revalina-swapdrobe.pws.cs.ui.ac.id",]
+# 10.0.2.2 = alamat laptop dilihat dari emulator Android (aplikasi mobile Flutter)
+ALLOWED_HOSTS = ["localhost", "127.0.0.1", "10.0.2.2", "stephanie-revalina-swapdrobe.pws.cs.ui.ac.id",]
 # Wajib untuk HTTPS (Django 4+): domain yang boleh mengirim form POST
 CSRF_TRUSTED_ORIGINS = ["https://stephanie-revalina-swapdrobe.pws.cs.ui.ac.id"]
+
+# ---------- Aplikasi mobile Flutter (pbp_django_auth, Tutorial 8) ----------
+# APK Android tidak butuh CORS. CORS hanya untuk Flutter Web yang dijalankan di laptop
+# (localhost:<port> -> Django lokal / PWS). Tidak memakai CORS_ALLOW_ALL_ORIGINS supaya
+# situs lain tidak bisa membaca data user yang sedang login.
+CORS_ALLOWED_ORIGIN_REGEXES = [
+    r'^http://localhost:\d+$',
+    r'^http://127\.0\.0\.1:\d+$',
+]
+CORS_ALLOW_CREDENTIALS = True
+if PRODUCTION:
+    # Cookie sesi & CSRF ikut terkirim dari Flutter Web (beda situs) ke PWS (HTTPS).
+    # Di laptop (http) tetap default supaya login web lokal tidak rusak.
+    CSRF_COOKIE_SECURE = True
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SAMESITE = 'None'
+    SESSION_COOKIE_SAMESITE = 'None'
 
 
 # Application definition
@@ -52,6 +70,7 @@ INSTALLED_APPS = [
     'django.contrib.messages',
     'django.contrib.staticfiles',
     'rest_framework',
+    'corsheaders',
 
     'digital_wardrobe',
     'accounts',
@@ -74,6 +93,7 @@ REST_FRAMEWORK = {
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
+    'corsheaders.middleware.CorsMiddleware',  # harus sebelum middleware yang bisa membuat respons
     'whitenoise.middleware.WhiteNoiseMiddleware',  # menyajikan file static (juga saat DEBUG = False)
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
