@@ -1,8 +1,10 @@
+from django.core.paginator import Paginator
+from django.db.models import BooleanField, Count, Exists, OuterRef, Q, Value
 from django.http import QueryDict
 from django.shortcuts import get_object_or_404
 from rest_framework.authentication import SessionAuthentication
 from rest_framework.decorators import api_view, authentication_classes, permission_classes
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -11,6 +13,86 @@ from accounts.models import UserProfile
 from items_for_swap.models import ItemForSwap
 
 from .models import LikedSwapItem
+
+
+# ---------- Jelajahi & Pakaian Disukai untuk aplikasi mobile ----------
+# Memakai fungsi yang sama dengan views.index / views.liked_items di website,
+# jadi filter, urutan, dan isi halamannya sama persis.
+
+def _page_payload(request, page, results):
+    return {
+        'count': page.paginator.count,
+        'page': page.number,
+        'num_pages': page.paginator.num_pages,
+        'has_next': page.has_next(),
+        'results': results,
+    }
+
+
+class CatalogAPIView(APIView):
+    """GET katalog Jelajahi: ?q, location, category, gender, size, color, condition,
+    shoe_min, shoe_max, sort, page (sama dengan home:index)."""
+    authentication_classes = [SessionAuthentication]
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        from items_for_swap.serializers import ItemForSwapSerializer
+        from .views import PAGE_SIZE, apply_filters, get_catalog_queryset, read_filters
+
+        filters = read_filters(request)
+        catalog = get_catalog_queryset(request).annotate(like_count=Count('likes', distinct=True))
+        if request.user.is_authenticated:
+            catalog = catalog.annotate(is_liked=Exists(
+                LikedSwapItem.objects.filter(user=request.user, listing_id=OuterRef('pk'))
+            ))
+        else:
+            catalog = catalog.annotate(is_liked=Value(False, output_field=BooleanField()))
+        catalog = apply_filters(catalog, filters, prefix='clothing_item__')
+        page = Paginator(catalog, PAGE_SIZE).get_page(request.GET.get('page'))
+        data = _page_payload(
+            request, page,
+            ItemForSwapSerializer(page.object_list, many=True, context={'request': request}).data,
+        )
+        data.update({
+            # Sapaan "Hai, {nama}!" (user.profile.name|default:user.username)
+            'user_name': UserProfile.for_user(request.user).name if request.user.is_authenticated else '',
+            'shoe_error': filters['shoe_error'],
+            'location_display': filters['location_display'],
+        })
+        return Response(data)
+
+
+class LikedItemsAPIView(APIView):
+    """GET Pakaian Disukai: ?q, page (sama dengan home:liked_items)."""
+    authentication_classes = [SessionAuthentication]
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        from items_for_swap.serializers import ItemForSwapSerializer
+        from .views import PAGE_SIZE
+
+        query = request.GET.get('q', '').strip()
+        likes = (LikedSwapItem.objects.filter(
+            user=request.user,
+            listing__status__in=(ItemForSwap.AVAILABLE, ItemForSwap.SWAPPED),
+            listing__clothing_item__deleted_at__isnull=True,
+        ).select_related('listing__clothing_item', 'listing__user'))
+        if query:
+            likes = likes.filter(
+                Q(listing__clothing_item__name__icontains=query)
+                | Q(listing__clothing_item__description__icontains=query)
+                | Q(listing__user__username__icontains=query)
+                | Q(listing__meeting_location__icontains=query)
+            )
+        page = Paginator(likes, PAGE_SIZE).get_page(request.GET.get('page'))
+        listings = []
+        for liked in page.object_list:
+            liked.listing.is_liked = True
+            listings.append(liked.listing)
+        return Response(_page_payload(
+            request, page,
+            ItemForSwapSerializer(listings, many=True, context={'request': request}).data,
+        ))
 
 
 class LikeToggleAPIView(APIView):

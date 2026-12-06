@@ -124,6 +124,55 @@ class SwapDrobeAPITestCase(APITestCase):
         self.assertEqual(updated.data['meeting_location'], 'Margo City, Kota Depok, Jawa Barat')
         self.assertEqual(client.delete(f'/api/items-for-swap/{listing_id}/').status_code, 204)
 
+    def test_listing_detail_matches_web_page(self):
+        listing = ItemForSwap.objects.create(
+            clothing_item=self.owner_item, user=self.owner, meeting_location='Depok',
+        )
+        other = ItemForSwap.objects.create(
+            clothing_item=self.item('Owner jacket', self.owner), user=self.owner,
+            meeting_location='Depok',
+        )
+        requester = self.session_client(self.requester)
+        requester.post(f'/api/home/items-for-swap/{other.pk}/like/', format='json')
+
+        detail = requester.get(f'/api/items-for-swap/{listing.pk}/')
+        self.assertEqual(detail.status_code, 200, detail.data)
+        self.assertFalse(detail.data['is_owner'])
+        self.assertTrue(detail.data['can_request'])
+        self.assertIsNone(detail.data['existing_request_id'])
+        self.assertEqual(detail.data['owner_name'], 'owner')
+        self.assertEqual(detail.data['clothing_labels']['category'], self.owner_item.get_category_display())
+        self.assertEqual([o['id'] for o in detail.data['others']], [other.pk])
+        self.assertTrue(detail.data['others'][0]['is_liked'])
+        self.assertEqual(detail.data['others'][0]['like_count'], 1)
+
+        created = requester.post('/api/swap-requests/', {
+            'requested_item_id': self.owner_item.pk,
+            'offered_item_id': self.requester_item.pk,
+            'message': 'Mari bertukar',
+        }, format='json')
+        self.assertEqual(created.status_code, 201, created.data)
+        detail = requester.get(f'/api/items-for-swap/{listing.pk}/')
+        self.assertEqual(detail.data['existing_request_id'], created.data['id'])
+        self.assertFalse(detail.data['can_request'])
+
+        # Pakaian di request aktif tidak boleh dipilih lagi (sama dengan ItemForSwapForm).
+        spare = self.item('Spare tee', self.requester)
+        candidates = requester.get('/api/items-for-swap/candidates/')
+        self.assertEqual([c['id'] for c in candidates.data], [spare.pk])
+        self.assertEqual(candidates.data[0]['label'], f'Spare tee · {spare.size_label}')
+
+        owner_detail = self.session_client(self.owner).get(f'/api/items-for-swap/{listing.pk}/')
+        self.assertTrue(owner_detail.data['is_owner'])
+        self.assertFalse(owner_detail.data['has_locking_request'])
+
+        # Listing yang sudah tidak bisa dijelajahi tetap terbuka untuk user yang menyukainya.
+        ItemForSwap.objects.filter(pk=other.pk).update(status=ItemForSwap.SWAPPED)
+        self.assertEqual(requester.get(f'/api/items-for-swap/{other.pk}/').status_code, 200)
+        self.assertEqual(
+            self.session_client(self.outsider).get(f'/api/items-for-swap/{other.pk}/').status_code, 404,
+        )
+
     def test_bulk_delete_and_read_only_owner(self):
         client = self.session_client(self.owner)
         another = self.item('Archive me', self.owner)
@@ -194,6 +243,13 @@ class SwapDrobeAPITestCase(APITestCase):
         self.assertEqual(schedule.status_code, 201, schedule.data)
         schedule_pk = schedule.data['id']
         self.assertTrue(OutfitSchedule.objects.filter(pk=schedule_pk).exists())
+        worn = schedule.data['worn_items'][0]
+        self.assertEqual(worn['category_label'], self.owner_item.get_category_display())
+        self.assertEqual(worn['size_label'], self.owner_item.size_label)
+        self.assertEqual(worn['status_label'], '')
+        self.assertFalse(worn['is_swapped_away'])
+        listed = client.get('/api/outfit-calendar/schedules/').data
+        self.assertEqual(listed[0]['worn_items'][0]['name'], 'Owner shirt')
         self.assertEqual(client.patch(
             f'/api/outfit-calendar/schedules/{schedule_pk}/', {'note': 'Diubah'}, format='json',
         ).status_code, 200)
@@ -203,3 +259,21 @@ class SwapDrobeAPITestCase(APITestCase):
         self.assertEqual(APIClient().get('/api/digital-wardrobe/items/').status_code, 403)
         self.assertEqual(APIClient().get('/api/swap-requests/').status_code, 403)
         self.assertEqual(APIClient().get('/api/outfit-calendar/schedules/').status_code, 403)
+
+
+class HomeCatalogAPITests(SwapDrobeAPITestCase):
+    def test_catalog_and_liked_items(self):
+        listing = ItemForSwap.objects.create(
+            clothing_item=self.owner_item, user=self.owner, meeting_location='Depok',
+        )
+        client = self.session_client(self.requester)
+        catalog = client.get('/api/home/catalog/', {'q': 'Owner', 'sort': 'terbaru'})
+        self.assertEqual(catalog.status_code, 200, catalog.data)
+        self.assertEqual(catalog.data['count'], 1)
+        self.assertFalse(catalog.data['results'][0]['is_liked'])
+        self.assertEqual(APIClient().get('/api/home/catalog/').status_code, 200)
+        client.post(f'/api/home/items-for-swap/{listing.pk}/like/', format='json')
+        liked = client.get('/api/home/liked/')
+        self.assertEqual([r['id'] for r in liked.data['results']], [listing.pk])
+        self.assertTrue(liked.data['results'][0]['is_liked'])
+        self.assertEqual(liked.data['results'][0]['like_count'], 1)

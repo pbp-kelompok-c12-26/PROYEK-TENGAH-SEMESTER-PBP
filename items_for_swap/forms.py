@@ -10,6 +10,14 @@ from .models import ItemForSwap
 PLACE_ATTRS = {'placeholder': 'Mis. Stasiun UI atau Margo City'}
 
 
+def swap_candidates(user):
+    """Pakaian di lemari yang boleh ditawarkan (tidak sedang dipakai di request Pending/Awaiting)."""
+    active = SwapRequest.objects.filter(status__in=(SwapRequest.PENDING, SwapRequest.AWAITING))
+    return (ClothingItem.objects.available_for_swap(user)
+            .exclude(pk__in=active.exclude(requested_item__isnull=True).values('requested_item_id'))
+            .exclude(pk__in=active.exclude(offered_item__isnull=True).values('offered_item_id')))
+
+
 class MeetingLocationMixin:
     """Kab/kota bertemu (autocomplete API Wilayah Indonesia, dicek di server) + detail tempat."""
 
@@ -48,10 +56,7 @@ class ItemForSwapForm(MeetingLocationMixin, forms.Form):
     def __init__(self, *args, user, **kwargs):
         super().__init__(*args, **kwargs)
         field = self.fields['clothing_item']
-        active = SwapRequest.objects.filter(status__in=(SwapRequest.PENDING, SwapRequest.AWAITING))
-        field.queryset = (ClothingItem.objects.available_for_swap(user)
-                          .exclude(pk__in=active.exclude(requested_item__isnull=True).values('requested_item_id'))
-                          .exclude(pk__in=active.exclude(offered_item__isnull=True).values('offered_item_id')))
+        field.queryset = swap_candidates(user)
         field.label_from_instance = lambda obj: f'{obj.name} · {obj.size_label}'
 
     def clean_meeting_place(self):
