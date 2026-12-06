@@ -27,6 +27,42 @@ import { toast } from '../../digital_wardrobe/js/toast.js';
         }
     }
 
+    // new FormData(form) tidak membawa nilai tombol submit yang diklik, padahal API
+    // respond butuh action=accept|reject. Ambil tombolnya dari event submit HTMX,
+    // atau dari satu-satunya tombol submit bernama di form itu.
+    function showDeleteResult(form) {
+        const root = document.getElementById('sr-detail-root');
+        if (!root) {
+            window.location.assign(form.dataset.srIndexUrl);
+            return;
+        }
+        const tab = form.dataset.srDeleteTab || 'kamu';
+        const panel = document.createElement('section');
+        panel.className = 'sr-panel';
+        const title = document.createElement('h1');
+        title.className = 'sr-panel__title';
+        title.textContent = 'Permintaan Swap';
+        const text = document.createElement('p');
+        text.className = 'sr-message-text';
+        text.textContent = 'Aksi sudah diproses sesuai status request.';
+        const back = document.createElement('a');
+        back.className = 'sr-btn sr-btn--holo sw-btn-holo';
+        back.href = `${form.dataset.srIndexUrl}?tab=${encodeURIComponent(tab)}`;
+        back.textContent = 'Kembali ke Permintaan Swap';
+        panel.append(title, text, back);
+        root.replaceChildren(panel);
+        root.focus?.();
+    }
+
+    function formPayload(form, detail) {
+        const data = new FormData(form);
+        const named = form.querySelectorAll('button[type="submit"][name], input[type="submit"][name]');
+        const submitter = detail?.requestConfig?.triggeringEvent?.submitter
+            || (named.length === 1 ? named[0] : null);
+        if (submitter?.name && !data.has(submitter.name)) data.append(submitter.name, submitter.value);
+        return data;
+    }
+
     // Aksi tulis Swap Request memakai endpoint DRF; HTMX tetap dipertahankan
     // sebagai fallback markup lama jika atribut API tidak tersedia.
     document.addEventListener('htmx:beforeRequest', (event) => {
@@ -39,7 +75,7 @@ import { toast } from '../../digital_wardrobe/js/toast.js';
         if (token) headers['X-CSRFToken'] = token;
         fetch(apiUrl, {
             method: form.dataset.srApiMethod || 'POST',
-            body: form.dataset.srApiMethod === 'DELETE' ? null : new FormData(form),
+            body: form.dataset.srApiMethod === 'DELETE' ? null : formPayload(form, event.detail),
             credentials: 'same-origin', headers,
         }).then(async (response) => {
             const data = await response.json().catch(() => ({}));
@@ -47,6 +83,12 @@ import { toast } from '../../digital_wardrobe/js/toast.js';
                 // Format error API standar: pesan field pertama, lalu detail.
                 const firstField = data.errors ? Object.values(data.errors)[0] : null;
                 throw new Error((firstField && firstField[0]) || data.detail || 'Aksi belum berhasil diproses.');
+            }
+            // Hapus dari halaman detail: request sudah tersembunyi, jadi memuat ulang URL
+            // detail berujung 404. Tampilkan hasil seperti partials/delete_result.html.
+            if (form.dataset.srApiMethod === 'DELETE' && form.dataset.srIndexUrl) {
+                showDeleteResult(form);
+                return;
             }
             window.location.reload();
         }).catch((error) => {

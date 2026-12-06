@@ -240,6 +240,8 @@ class SwapRequestFunctionalTests(StaticLiveServerTestCase):
         self.click(f'form[action="{reverse("swap_requests:respond", args=[swap.pk])}"] button[value="reject"]')
         self.confirm_popup()
         self.wait_for_text('#sr-detail-state', 'Rejected')
+        # Teks "Rejected" muncul lebih dulu dari UI optimistis; tunggu server selesai menyimpan.
+        self.wait.until(lambda driver: SwapRequest.objects.get(pk=swap.pk).status == SwapRequest.REJECTED)
         swap.refresh_from_db()
         self.assertEqual(swap.status, SwapRequest.REJECTED)
 
@@ -248,6 +250,7 @@ class SwapRequestFunctionalTests(StaticLiveServerTestCase):
         self.click(f'form[action="{reverse("swap_requests:delete", args=[swap.pk])}"] button[type="submit"]')
         self.confirm_popup()
         self.wait_for_text('#sr-detail-root', 'Aksi sudah diproses')
+        self.wait.until(lambda driver: SwapRequest.objects.get(pk=swap.pk).requester_hidden)
         swap.refresh_from_db()
         self.assertEqual(swap.status, SwapRequest.REJECTED)
         self.assertTrue(swap.requester_hidden)
