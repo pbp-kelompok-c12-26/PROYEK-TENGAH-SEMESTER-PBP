@@ -54,17 +54,17 @@ class OnboardingAPITests(TestCase):
     def test_profile_step_uses_web_form_validation(self):
         response = self.client.post('/api/home/onboarding/profile/', {'display_name': ''})
         self.assertEqual(response.status_code, 400)
-        self.assertEqual(response.json()['display_name'], ['This field is required.'])
+        self.assertEqual(response.json()['errors']['display_name'], ['This field is required.'])
 
         response = self.client.post('/api/home/onboarding/profile/', {'display_name': 'x' * 16})
         self.assertEqual(response.status_code, 400)
-        self.assertIn('display_name', response.json())
+        self.assertIn('display_name', response.json()['errors'])
 
         bad = SimpleUploadedFile('avatar.gif', b'GIF89a', content_type='image/gif')
         response = self.client.post('/api/home/onboarding/profile/', {
             'display_name': 'Fanny', 'profile_picture': bad,
         })
-        self.assertEqual(response.json()['profile_picture'], ['Foto harus berformat JPG atau PNG.'])
+        self.assertEqual(response.json()['errors']['profile_picture'], ['Foto harus berformat JPG atau PNG.'])
 
     def test_sizes_step_saves_and_completes_onboarding(self):
         response = self.client.post('/api/home/onboarding/sizes/', {
@@ -83,7 +83,7 @@ class OnboardingAPITests(TestCase):
             'preferred_clothing_sizes': ['XXXL'],
         }, content_type='application/json')
         self.assertEqual(response.status_code, 400)
-        self.assertIn('preferred_clothing_sizes', response.json())
+        self.assertIn('preferred_clothing_sizes', response.json()['errors'])
 
     def test_skip_marks_onboarding_completed(self):
         response = self.client.post('/api/home/onboarding/skip/')

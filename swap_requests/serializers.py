@@ -109,7 +109,7 @@ class SwapRequestSerializer(serializers.ModelSerializer):
     def _is_detail(self):
         return bool(self.context.get('detail'))
 
-    def get_role(self, obj):
+    def get_role(self, obj) -> str | None:
         request = self.context.get('request')
         return obj.role_of(request.user) if request else None
 
@@ -122,13 +122,13 @@ class SwapRequestSerializer(serializers.ModelSerializer):
             stats=detail, contact=detail and obj.status == SwapRequest.AWAITING,
         )
 
-    def get_requester_profile(self, obj):
+    def get_requester_profile(self, obj) -> dict | None:
         return self._party(obj, obj.requester)
 
-    def get_owner_profile(self, obj):
+    def get_owner_profile(self, obj) -> dict | None:
         return self._party(obj, obj.owner)
 
-    def get_unread_count(self, obj):
+    def get_unread_count(self, obj) -> int:
         annotated = getattr(obj, 'unread_notification_count', None)
         if annotated is not None:
             return annotated
@@ -137,15 +137,15 @@ class SwapRequestSerializer(serializers.ModelSerializer):
             return 0
         return obj.notifications.filter(recipient=user, read_at__isnull=True).count()
 
-    def get_can_edit(self, obj):
+    def get_can_edit(self, obj) -> bool:
         user = self._user()
         return bool(user and obj.can_edit(user))
 
-    def get_can_respond(self, obj):
+    def get_can_respond(self, obj) -> bool:
         user = self._user()
         return bool(user and obj.can_respond(user))
 
-    def get_requested_listing_id(self, obj):
+    def get_requested_listing_id(self, obj) -> int | None:
         return requested_listing_id(obj) if self._is_detail() else None
 
 

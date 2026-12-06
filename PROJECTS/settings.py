@@ -10,6 +10,7 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/5.2/ref/settings/
 """
 import os
+import sys
 import tempfile
 from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
@@ -70,6 +71,7 @@ INSTALLED_APPS = [
     'django.contrib.messages',
     'django.contrib.staticfiles',
     'rest_framework',
+    'drf_spectacular',
     'corsheaders',
 
     'digital_wardrobe',
@@ -82,6 +84,8 @@ INSTALLED_APPS = [
 
 # API SwapDrobe memakai sesi Django yang sama dengan halaman web.  Dengan
 # SessionAuthentication, DRF meminta token CSRF untuk semua request unsafe.
+TESTING = len(sys.argv) > 1 and sys.argv[1] == 'test'
+
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': [
         'rest_framework.authentication.SessionAuthentication',
@@ -89,6 +93,38 @@ REST_FRAMEWORK = {
     'DEFAULT_PERMISSION_CLASSES': [
         'rest_framework.permissions.IsAuthenticated',
     ],
+    # Rate limit (PROJECTS/throttles.py). Saat test batasnya dilonggarkan supaya
+    # ratusan test tidak saling menghabiskan kuota; test throttle mengatur sendiri.
+    'DEFAULT_THROTTLE_CLASSES': [
+        'PROJECTS.throttles.BurstAnonThrottle',
+        'PROJECTS.throttles.BurstUserThrottle',
+        'PROJECTS.throttles.WriteUserThrottle',
+    ],
+    'DEFAULT_THROTTLE_RATES': {
+        'anon': '10000/min' if TESTING else os.getenv('API_RATE_ANON', '60/min'),
+        'user': '10000/min' if TESTING else os.getenv('API_RATE_USER', '300/min'),
+        'user_write': '10000/min' if TESTING else os.getenv('API_RATE_USER_WRITE', '30/min'),
+    },
+    # Format error seragam untuk semua API (PROJECTS/api_errors.py)
+    'EXCEPTION_HANDLER': 'PROJECTS.api_errors.exception_handler',
+    # Dokumentasi otomatis OpenAPI: /api/docs/ (Swagger) dan /api/redoc/
+    'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
+}
+
+SPECTACULAR_SETTINGS = {
+    'TITLE': 'SwapDrobe API',
+    'DESCRIPTION': (
+        'REST API SwapDrobe untuk aplikasi mobile Flutter. Autentikasi memakai sesi '
+        'Django (login lewat /auth/login/); request yang mengubah data wajib membawa '
+        'header X-CSRFToken. Semua error memakai format {ok, code, error, detail, errors}.'
+    ),
+    'VERSION': '1.0.0',
+    'SERVE_INCLUDE_SCHEMA': False,
+    'SERVE_PERMISSIONS': ['rest_framework.permissions.AllowAny'],
+    'COMPONENT_SPLIT_REQUEST': True,
+    'ENUM_NAME_OVERRIDES': {
+        'SwapConfirmationEnum': 'swap_requests.models.SwapRequest.CONFIRM_CHOICES',
+    },
 }
 
 MIDDLEWARE = [
@@ -101,6 +137,7 @@ MIDDLEWARE = [
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
+    'PROJECTS.api_errors.ApiErrorMiddleware',  # format error seragam untuk /api/
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
 
