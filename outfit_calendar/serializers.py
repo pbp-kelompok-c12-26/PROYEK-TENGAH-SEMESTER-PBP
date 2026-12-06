@@ -6,12 +6,50 @@ from .models import OutfitSchedule, ScheduledItem, recompute_last_worn
 
 
 class ScheduledItemSerializer(serializers.ModelSerializer):
+    """Pakaian di jadwal + data yang ditampilkan kalender & schedule_detail.html."""
     clothing_item_id = serializers.IntegerField(read_only=True)
     is_deleted = serializers.BooleanField(read_only=True)
+    image = serializers.SerializerMethodField()
+    category_label = serializers.SerializerMethodField()
+    size_label = serializers.SerializerMethodField()
+    status_label = serializers.SerializerMethodField()
+    is_swapped_away = serializers.SerializerMethodField()
 
     class Meta:
         model = ScheduledItem
-        fields = ['id', 'clothing_item_id', 'name', 'is_deleted']
+        fields = [
+            'id', 'clothing_item_id', 'name', 'is_deleted', 'image',
+            'category_label', 'size_label', 'status_label', 'is_swapped_away',
+        ]
+
+    def _item(self, entry):
+        item = entry.clothing_item
+        if item is not None:
+            item.seen_by(entry.schedule.user_id)  # pakaian yang sudah ditukar -> "tidak tersedia"
+        return item
+
+    def get_image(self, entry) -> str:
+        item = self._item(entry)
+        if item is None or not item.image:
+            return ''
+        request = self.context.get('request')
+        return request.build_absolute_uri(item.image.url) if request else item.image.url
+
+    def get_category_label(self, entry) -> str:
+        item = self._item(entry)
+        return item.get_category_display() if item else ''
+
+    def get_size_label(self, entry) -> str:
+        item = self._item(entry)
+        return item.size_label if item else ''
+
+    def get_status_label(self, entry) -> str:
+        item = self._item(entry)
+        return item.status_label if item else ''
+
+    def get_is_swapped_away(self, entry) -> bool:
+        item = self._item(entry)
+        return bool(item and item.is_swapped_away)
 
 
 class OutfitScheduleSerializer(serializers.ModelSerializer):

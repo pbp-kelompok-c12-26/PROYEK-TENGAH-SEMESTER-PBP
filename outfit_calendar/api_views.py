@@ -1,3 +1,4 @@
+from django.db.models import Prefetch
 from rest_framework import status
 from rest_framework.authentication import SessionAuthentication
 from rest_framework.decorators import api_view, authentication_classes, permission_classes
@@ -6,8 +7,12 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .models import OutfitSchedule, recompute_last_worn
+from .models import OutfitSchedule, ScheduledItem, recompute_last_worn
 from .serializers import OutfitScheduleSerializer
+
+
+# Foto & status pakaian ikut dikirim: ambil pakaian dan jadwalnya sekaligus.
+WORN_ITEMS = Prefetch('worn_items', queryset=ScheduledItem.objects.select_related('clothing_item', 'schedule'))
 
 
 class SessionAPIView(APIView):
@@ -17,7 +22,7 @@ class SessionAPIView(APIView):
 
 class OutfitScheduleListAPIView(SessionAPIView):
     def get(self, request):
-        schedules = OutfitSchedule.objects.filter(user=request.user).select_related('outfit').prefetch_related('worn_items')
+        schedules = OutfitSchedule.objects.filter(user=request.user).select_related('outfit').prefetch_related(WORN_ITEMS)
         return Response(OutfitScheduleSerializer(schedules, many=True, context={'request': request}).data)
 
     def post(self, request):
@@ -30,7 +35,7 @@ class OutfitScheduleListAPIView(SessionAPIView):
 class OutfitScheduleDetailAPIView(SessionAPIView):
     def get_object(self, pk):
         try:
-            return OutfitSchedule.objects.select_related('outfit').prefetch_related('worn_items').get(
+            return OutfitSchedule.objects.select_related('outfit').prefetch_related(WORN_ITEMS).get(
                 pk=pk, user=self.request.user,
             )
         except OutfitSchedule.DoesNotExist:
