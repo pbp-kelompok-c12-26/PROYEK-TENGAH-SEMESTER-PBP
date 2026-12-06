@@ -350,11 +350,11 @@ class Phase5PublicProfileTests(TestCase):
             deleted_at=timezone.now() if deleted else None,
         )
 
-    def test_public_profile_requires_login(self):
+    def test_public_profile_open_for_guest(self):
+        # Profil publik bisa dibuka tamu (sama seperti katalog Jelajahi).
         url = reverse("accounts:public_profile", kwargs={"username": "fanny"})
         response = self.client.get(url)
-        self.assertEqual(response.status_code, 302)
-        self.assertIn(reverse("accounts:login"), response["Location"])
+        self.assertEqual(response.status_code, 200)
 
     def test_public_profile_returns_404_for_unknown_or_inactive_user(self):
         self.client.login(username="iqbal", password="Password123!")

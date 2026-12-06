@@ -187,16 +187,17 @@ class LocationFormsTests(WilayahAPIMixin, TestCase):
         })
         self.assertEqual(response.status_code, 200)
         self.assertEqual(set(response.context['form'].errors),
-                         {'clothing_item', 'meeting_city_code', 'meeting_place', 'reason'})
+                         {'clothing_item', 'meeting_city_code', 'meeting_place'})
         self.assertFalse(ItemForSwap.objects.exists())
 
-    def test_edit_listing_requires_place_and_description(self):
+    def test_edit_listing_requires_place(self):
         listing = ItemForSwap.objects.create(clothing_item=self.item, user=self.user, meeting_location='Depok')
         response = self.client.post(reverse('items_for_swap:edit', args=[listing.pk]), {
             'meeting_city_code': '3276', 'meeting_place': '', 'reason': '',
         })
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(set(response.context['form'].errors), {'meeting_place', 'reason'})
+        # Deskripsi opsional; hanya detail tempat yang wajib.
+        self.assertEqual(set(response.context['form'].errors), {'meeting_place'})
 
     def test_catalog_filter_by_location_code_includes_legacy_text(self):
         other = User.objects.create_user('rico', password='Password123!')
