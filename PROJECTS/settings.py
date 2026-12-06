@@ -97,6 +97,7 @@ MIDDLEWARE = [
     'whitenoise.middleware.WhiteNoiseMiddleware',  # menyajikan file static (juga saat DEBUG = False)
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
+    'PROJECTS.middleware.FlutterWebCsrfMiddleware',  # Flutter Web (localhost) -> lihat PROJECTS/middleware.py
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
