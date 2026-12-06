@@ -125,3 +125,39 @@ class MobileAuthAPITests(WilayahAPIMixin, TestCase):
         other = self.client.options('/auth/login/', HTTP_ORIGIN='https://evil.example',
                                     HTTP_ACCESS_CONTROL_REQUEST_METHOD='POST')
         self.assertNotIn('Access-Control-Allow-Origin', other)
+
+    # ---------- profil ----------
+    def test_profile_requires_login(self):
+        response = self.client.get('/auth/profile/')
+        self.assertEqual(response.status_code, 401)
+        self.assertFalse(response.json()['status'])
+
+    def test_profile_returns_identity_preferences_and_stats(self):
+        profile = UserProfile.for_user(self.user)
+        profile.domicile = 'Kota Depok, Jawa Barat'
+        profile.bio = 'Suka thrifting.'
+        profile.preferred_styles = ['casual']
+        profile.preferred_clothing_sizes = ['M']
+        profile.preferred_shoe_sizes = [40]
+        profile.save()
+        self.client.post('/auth/login/', {'username': 'alice', 'password': 'Password123!'})
+
+        response = self.client.get('/auth/profile/')
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertTrue(body['status'])
+        self.assertEqual(body['username'], 'alice')
+        self.assertEqual(body['display_name'], 'Alice')
+        self.assertEqual(body['domicile'], 'Kota Depok, Jawa Barat')
+        self.assertEqual(body['bio'], 'Suka thrifting.')
+        self.assertIsNone(body['profile_picture'])
+        self.assertEqual(body['preferred_clothing_sizes'], ['M'])
+        self.assertEqual(body['preferred_shoe_sizes'], ['40'])
+        self.assertEqual(len(body['preferred_styles']), 1)
+        self.assertNotIn('phone_number', body)
+        self.assertEqual(body['stats'], {
+            'wardrobe_count': 0,
+            'swap_count': 0,
+            'completed_swap_count': 0,
+            'likes_received_count': 0,
+        })
