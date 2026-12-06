@@ -5,6 +5,7 @@ Mengikuti pola Tutorial 8 PBP:
 - login    : POST form-urlencoded (CookieRequest.login)  -> /auth/login/
 - register : POST JSON (CookieRequest.postJson)          -> /auth/register/
 - logout   : GET/POST (CookieRequest.logout)              -> /auth/logout/
+- profile  : GET (CookieRequest.get)                      -> /auth/profile/
 
 Validasi memakai form yang sama dengan halaman web (AuthenticationForm & RegisterForm),
 jadi aturan nomor HP, domisili (API Wilayah), dan password tetap sama di web dan mobile.
@@ -22,6 +23,7 @@ from django.views.decorators.csrf import csrf_exempt
 
 from .forms import RegisterForm
 from .models import UserProfile
+from .views import profile_stats
 
 
 def _user_data(user):
@@ -105,4 +107,26 @@ def logout(request):
         'status': True,
         'message': 'Logout berhasil.',
         'username': username,
+    }, status=200)
+
+
+def profile(request):
+    """Data halaman Profil Saya untuk mobile (hanya baca, jadi tidak perlu csrf_exempt)."""
+    if not request.user.is_authenticated:
+        return JsonResponse({'status': False, 'message': 'Kamu belum login.'}, status=401)
+
+    user = request.user
+    data = UserProfile.for_user(user)
+    picture = request.build_absolute_uri(data.profile_picture.url) if data.profile_picture else None
+    return JsonResponse({
+        'status': True,
+        **_user_data(user),
+        'domicile': data.domicile,
+        'bio': data.bio,
+        'profile_picture': picture,
+        'date_joined': user.date_joined.isoformat(),
+        'preferred_styles': data.style_labels,
+        'preferred_clothing_sizes': list(data.preferred_clothing_sizes),
+        'preferred_shoe_sizes': [str(size) for size in data.preferred_shoe_sizes],
+        'stats': profile_stats(user),
     }, status=200)
