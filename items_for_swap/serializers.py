@@ -3,6 +3,7 @@ from rest_framework import serializers
 from digital_wardrobe.models import ClothingItem
 from digital_wardrobe.serializers import ClothingItemSummarySerializer
 from home.wilayah import resolve_location
+from accounts.models import UserProfile
 
 from .models import ItemForSwap
 
@@ -18,6 +19,63 @@ class ItemForSwapSerializer(serializers.ModelSerializer):
     photo_url = serializers.CharField(read_only=True)
     meeting_area = serializers.CharField(read_only=True)
     request_count = serializers.IntegerField(read_only=True)
+    owner_name = serializers.SerializerMethodField()
+    owner_full_name = serializers.SerializerMethodField()
+    owner_picture = serializers.SerializerMethodField()
+    is_liked = serializers.SerializerMethodField()
+    like_count = serializers.SerializerMethodField()
+    has_locking_request = serializers.SerializerMethodField()
+    clothing_labels = serializers.SerializerMethodField()
+
+    # ---- data tambahan yang ditampilkan halaman web (detail & daftar) ----
+    def _profile(self, obj):
+        cache = self.context.setdefault('_profiles', {})
+        if obj.user_id not in cache:
+            cache[obj.user_id] = UserProfile.for_user(obj.user)
+        return cache[obj.user_id]
+
+    def get_owner_name(self, obj) -> str:
+        return self._profile(obj).name
+
+    def get_owner_full_name(self, obj) -> str:
+        # Halaman daftar web: user.get_full_name|default:user.username
+        return obj.user.get_full_name() or obj.user.username
+
+    def get_owner_picture(self, obj) -> str | None:
+        picture = self._profile(obj).profile_picture
+        if not picture:
+            return None
+        request = self.context.get('request')
+        return request.build_absolute_uri(picture.url) if request else picture.url
+
+    def get_is_liked(self, obj) -> bool:
+        annotated = getattr(obj, 'is_liked', None)
+        if annotated is not None:
+            return bool(annotated)
+        request = self.context.get('request')
+        if not request or not request.user.is_authenticated:
+            return False
+        from home.models import LikedSwapItem
+        return LikedSwapItem.objects.filter(user=request.user, listing=obj).exists()
+
+    def get_like_count(self, obj) -> int:
+        annotated = getattr(obj, 'like_count', None)
+        if annotated is not None:
+            return annotated
+        return obj.likes.count()
+
+    def get_has_locking_request(self, obj) -> bool:
+        return obj.is_available and obj.has_locking_request()
+
+    def get_clothing_labels(self, obj) -> dict[str, str]:
+        item = obj.clothing_item
+        return {
+            'category': item.get_category_display(),
+            'condition': item.get_condition_display(),
+            'color': item.get_color_display(),
+            'gender': item.get_gender_display(),
+            'gender_value': item.gender,
+        }
 
     def get_fields(self):
         """Pakaian hanya wajib saat membuat listing; tidak boleh diganti saat update."""
@@ -31,6 +89,8 @@ class ItemForSwapSerializer(serializers.ModelSerializer):
             'id', 'clothing_item', 'clothing_item_id', 'owner', 'meeting_location',
             'meeting_city_code', 'meeting_city', 'meeting_province', 'meeting_place',
             'reason', 'status', 'photo_url', 'meeting_area', 'request_count', 'posted_at',
+            'owner_name', 'owner_full_name', 'owner_picture', 'is_liked', 'like_count',
+            'has_locking_request', 'clothing_labels',
         ]
         read_only_fields = [
             'meeting_location', 'meeting_city', 'meeting_province', 'status',

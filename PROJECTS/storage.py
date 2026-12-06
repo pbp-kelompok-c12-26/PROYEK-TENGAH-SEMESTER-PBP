@@ -43,6 +43,7 @@ class CloudinaryMediaStorage(Storage):
 
     # ---------- operasi Storage ----------
     def _save(self, name, content):
+        name = name.replace('\\', '/')   # di Windows Django memakai backslash; simpan selalu dengan '/'
         if hasattr(content, 'seek'):
             content.seek(0)
         cloudinary.uploader.upload(

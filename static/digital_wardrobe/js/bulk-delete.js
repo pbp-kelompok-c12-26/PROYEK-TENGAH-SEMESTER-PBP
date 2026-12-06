@@ -84,7 +84,7 @@ async function sendDelete() {
         );
         if (denied) failMessage = '';   // pesan 401/403/429 sudah ditampilkan oleh http.js
         if (!response.ok || !data?.ok) {
-            failMessage = failMessage && (data?.message || failMessage);
+            failMessage = failMessage && (data?.detail || data?.message || failMessage);
             throw new Error(failMessage);
         }
         const removed = new Set(data.removed.map(String));

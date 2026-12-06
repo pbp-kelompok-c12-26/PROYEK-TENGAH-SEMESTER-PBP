@@ -1,3 +1,16 @@
+"""
+View modul Digital Wardrobe (Lemari Saya).
+
+Alur setiap request: urls.py -> decorator keamanan (security.py) -> view -> form/model -> balasan.
+Satu view bisa membalas 3 macam:
+- halaman HTML biasa / redirect (tanpa JavaScript, fallback),
+- JSON (request AJAX dari modal tambah/edit, lihat static/digital_wardrobe/js/),
+- potongan HTML untuk HTMX (filter, tab, load more, hapus tanpa reload).
+
+Pakaian: index & item_detail (Read), item_create (Create), item_update (Update),
+         item_delete & item_bulk_delete (Delete).
+Outfit : outfit_detail (Read), outfit_create (Create), outfit_update (Update), outfit_delete (Delete).
+"""
 import json
 
 from django.contrib import messages
@@ -15,12 +28,13 @@ from .forms import ClothingItemForm, OutfitForm
 from .models import ClothingItem, Outfit
 from .security import owner_required, rate_limit, wardrobe_login_required
 
-PAGE_SIZE = 12
+PAGE_SIZE = 12   # jumlah kartu pakaian per "halaman" (ditambah 12 tiap klik "Muat lebih banyak")
 # Batas request yang mengubah data (decorator @rate_limit, lihat security.py)
 WRITE_LIMIT = 30      # tambah / edit / hapus per user per menit
 BULK_LIMIT = 10       # hapus banyak per user per menit
 BULK_DELETE_LIMIT = 50  # maksimal pakaian per sekali hapus banyak
 
+# Pilihan urutan: kunci di URL (?sort=...) -> (field untuk order_by, teks tampilan)
 SORT_OPTIONS = {
     'newest': ('-created_at', 'Terbaru'),
     'oldest': ('created_at', 'Terlama'),
@@ -41,6 +55,7 @@ def format_tanggal(value):
 
 
 def is_ajax(request):
+    """True kalau request dikirim lewat fetch/AJAX (modal), bukan buka halaman biasa."""
     return request.headers.get('x-requested-with') == 'XMLHttpRequest'
 
 
@@ -51,8 +66,11 @@ HX_PARTIALS = {
     'wardrobe-results': 'digital_wardrobe/partials/item_results.html',       # grid pakaian + footer
 }
 
-
+# Dengan fungsi ini, satu view di Django bisa bersikap fleksibel: kalau diakses biasa lewat browser, 
+# dia akan merender satu halaman penuh (full HTML), tapi kalau diakses lewat HTMX, dia hanya akan 
+# mengembalikan potongan halaman (partials) yang diperlukan saja tanpa me-reload seluruh halaman.
 def is_htmx(request):
+    """True kalau request dikirim oleh HTMX (HTMX selalu menambah header HX-Request: true)."""
     return request.headers.get('HX-Request') == 'true'
 
 
@@ -68,6 +86,8 @@ def _auto_open_url(request):
     """
     Modal yang dibuka otomatis lewat query string (fallback tanpa JS / dari halaman lain):
     ?add=1, ?edit=<id>, ?add_outfit=1 (opsional &item=<id>), ?edit_outfit=<id>
+    Mengembalikan URL modal yang harus dibuka, atau '' kalau tidak ada.
+    id hanya diterima kalau angka DAN milik user ini (pakaian/outfit orang lain diabaikan).
     """
     if request.GET.get('add') == '1':
         return reverse('digital_wardrobe:item_create')
@@ -87,9 +107,14 @@ def _auto_open_url(request):
 # R -> Read: halaman Lemari Digital (daftar pakaian + filter)
 @wardrobe_login_required
 def index(request):
+    """
+    Halaman Lemari Saya: tab Pakaian (grid + filter/cari/urutkan/load more) dan tab Outfit.
+    Parameter URL: ?tab=pakaian|outfit, ?show=all|idle, ?category=..., ?q=..., ?sort=..., ?limit=...
+    """
     ClothingItem.objects.refresh_idle(request.user)  # is_idle selalu terbaru tiap lemari dibuka
-    user_items = ClothingItem.objects.in_wardrobe(request.user)
+    user_items = ClothingItem.objects.in_wardrobe(request.user)   # hanya isi lemari milik user ini
 
+    # Baca parameter filter dari URL (nilai tidak dikenal -> pakai default)
     tab = request.GET.get('tab', 'pakaian')
     show = request.GET.get('show', 'all')
     category = request.GET.get('category', '')
@@ -97,39 +122,55 @@ def index(request):
     sort = request.GET.get('sort', 'newest')
     if sort not in SORT_OPTIONS:
         sort = 'newest'
+    # limit = berapa kartu ditampilkan (minimal 12); bukan angka -> 12
     try:
         limit = max(PAGE_SIZE, int(request.GET.get('limit', PAGE_SIZE)))
     except ValueError:
         limit = PAGE_SIZE
 
+    # Rangkai filter satu per satu (query baru benar-benar jalan saat datanya dipakai)
     items = user_items
     if show == 'idle':
         items = items.filter(is_idle=True)
     if category in dict(ClothingItem.CATEGORY_CHOICES):
         items = items.filter(category=category)
     if query:
+        # Cari di nama ATAU deskripsi, tidak peka huruf besar/kecil
         items = items.filter(Q(name__icontains=query) | Q(description__icontains=query))
+    
+    # Tandai pakaian yang sedang terlibat swap request aktif (tombol edit/hapus dikunci di kartu)
     from swap_requests.models import SwapRequest
     active_requests = SwapRequest.objects.filter(
         status__in=(SwapRequest.PENDING, SwapRequest.AWAITING),
     ).filter(Q(requested_item_id=OuterRef('pk')) | Q(offered_item_id=OuterRef('pk')))
+    # annotate: hitung jumlah outfit & status kunci untuk SEMUA kartu dalam satu query (bukan per kartu)
     items = items.annotate(
         outfit_total=Count('outfits'),
         swap_request_locked=Exists(active_requests),
     ).order_by(SORT_OPTIONS[sort][0])
 
     filtered_total = items.count()
+    # URL tombol "Muat lebih banyak": filter yang sama, limit ditambah 12
     params = request.GET.copy()
     params['limit'] = limit + PAGE_SIZE
 
+    # Data tab Outfit hanya diambil kalau tab itu yang dibuka
     outfits = []
     if tab == 'outfit':
         today = timezone.localdate()
-        outfits = [with_tiles(o) for o in Outfit.objects.filter(user=request.user).prefetch_related('items').annotate(
+    
+        # 1. Ambil query databasenya terlebih dahulu dan simpan ke variabel
+        queryset = Outfit.objects.filter(user=request.user).prefetch_related('items').annotate(
             upcoming_total=Count('schedules', filter=Q(schedules__date__gt=today), distinct=True),
             history_total=Count('schedules', filter=Q(schedules__date__lte=today), distinct=True),
-        )]
+        )
+    
+        # 2. Lakukan perulangan (loop) biasa untuk memproses setiap item
+        for o in queryset:
+            processed_outfit = with_tiles(o)
+            outfits.append(processed_outfit)
 
+    # Data yang dikirim ke template
     context = {
         'tab': tab,
         'outfits': outfits,
@@ -137,7 +178,7 @@ def index(request):
         'category': category,
         'query': query,
         'sort': sort,
-        'items': items[:limit],
+        'items': items[:limit],                      # [:limit] = LIMIT di SQL, bukan ambil semua
         'filtered_total': filtered_total,
         'shown_count': min(limit, filtered_total),
         'has_more': filtered_total > limit,
@@ -164,7 +205,8 @@ LISTED_MESSAGE = '"{name}" sedang ditawarkan di Items for Swap. Kelola dari Item
 
 
 def _listed_response(request, item):
-    """Pakaian yang sedang ditawarkan tidak dikelola dari wardrobe."""
+    """Pakaian yang sedang ditawarkan tidak dikelola dari wardrobe.
+    AJAX -> JSON status 409 (Conflict); biasa -> pesan + kembali ke lemari."""
     message = LISTED_MESSAGE.format(name=item.name)
     if is_ajax(request):
         return JsonResponse({'ok': False, 'message': message}, status=409)
@@ -182,7 +224,10 @@ def item_list(request):
 @wardrobe_login_required
 @owner_required(ClothingItem, 'pakaian')
 def item_detail(request, pk):
+    """Halaman detail satu pakaian (info, ukuran, terakhir dipakai, outfit yang memakainya)."""
+    # Filter user=request.user: pakaian orang lain tidak akan pernah ditemukan (404)
     item = get_object_or_404(ClothingItem, pk=pk, user=request.user)
+    # Pakaian yang sudah diarsipkan / sedang ditawarkan tidak punya halaman detail di lemari
     if item.is_deleted:
         messages.info(request, f'"{item.name}" sudah dihapus dari lemarimu.')
         return redirect('digital_wardrobe:index')
@@ -195,11 +240,12 @@ def item_detail(request, pk):
         'added_label': format_tanggal(item.created_at),
         'last_worn_label': format_tanggal(item.last_worn_date),
         'outfit_count': item.outfits.count(),
-        'item_outfits': item.outfits.all()[:6],
+        'item_outfits': item.outfits.all()[:6],   # tampilkan maksimal 6 outfit
     })
 
 
 def _form_modal(request, form, item=None):
+    """HTML modal form pakaian (dikirim lewat JSON). item=None -> modal tambah, ada item -> modal edit."""
     return render_to_string('digital_wardrobe/partials/item_form_modal.html', {
         'form': form,
         'item': item,
@@ -209,6 +255,8 @@ def _form_modal(request, form, item=None):
 
 
 def _card(request, item):
+    """HTML satu kartu pakaian, untuk disisipkan/diganti di grid tanpa reload."""
+    # Isi atribut yang di index dihitung lewat annotate, supaya template kartu sama
     item.outfit_total = item.outfits.count()
     from swap_requests.models import SwapRequest
     item.swap_request_locked = SwapRequest.objects.has_active_request(item)
@@ -219,13 +267,21 @@ def _card(request, item):
 @wardrobe_login_required
 @rate_limit('wardrobe-write', WRITE_LIMIT)
 def item_create(request):
+    """
+    Tambah pakaian.
+    GET  -> kirim HTML modal form kosong.
+    POST -> validasi form; valid: simpan & kirim kartu baru, tidak valid: kirim modal + pesan error.
+    Tanpa AJAX (fallback) selalu diarahkan ke halaman lemari dengan ?add=1.
+    """
     if request.method == 'POST':
+        # request.FILES wajib disertakan karena ada upload foto
         form = ClothingItemForm(request.POST, request.FILES)
         if form.is_valid():
-            item = form.save(commit=False)
-            item.user = request.user
-            item.save()
+            item = form.save(commit=False)   # buat objek, BELUM disimpan ke database
+            item.user = request.user         # pemilik diisi dari user yang login (tidak dari form)
+            item.save()                      # baru disimpan
             if is_ajax(request):
+                # Kartu baru + total terbaru, supaya kartu langsung muncul tanpa reload
                 return JsonResponse({
                     'ok': True,
                     'card_html': _card(request, item),
@@ -234,10 +290,12 @@ def item_create(request):
                 })
             messages.success(request, f'"{item.name}" masuk ke lemarimu.')
             return redirect('digital_wardrobe:index')
+        # Form tidak valid: status 400 + modal berisi pesan error di bawah tiap input
         if is_ajax(request):
             return JsonResponse({'ok': False, 'modal_html': _form_modal(request, form)}, status=400)
         return redirect(f"{reverse('digital_wardrobe:index')}?add=1")
 
+    # GET: buka modal tambah pakaian
     if is_ajax(request):
         return JsonResponse({'ok': True, 'modal_html': _form_modal(request, ClothingItemForm())})
     return redirect(f"{reverse('digital_wardrobe:index')}?add=1")
@@ -248,10 +306,17 @@ def item_create(request):
 @rate_limit('wardrobe-write', WRITE_LIMIT)
 @owner_required(ClothingItem, 'pakaian')
 def item_update(request, pk):
+    """
+    Edit pakaian. Alurnya sama dengan item_create, bedanya form memakai instance=item
+    sehingga yang diubah baris yang sudah ada (bukan membuat baru).
+    Ditolak (409) kalau pakaian sedang ditawarkan atau sedang dipakai swap request.
+    """
+    # Hanya pakaian aktif milik user ini
     item = get_object_or_404(ClothingItem.objects.active(), pk=pk, user=request.user)
     if item.is_listed_for_swap:
         return _listed_response(request, item)
     from swap_requests.models import SwapRequest
+    # Pakaian yang sedang dalam proses tukar tidak boleh diubah (data request bisa jadi tidak cocok)
     if SwapRequest.objects.has_active_request(item):
         message = (f'"{item.name}" sedang dipakai dalam swap request, jadi belum bisa diedit. '
                    'Batalkan request terlebih dahulu.')
@@ -260,10 +325,12 @@ def item_update(request, pk):
         messages.error(request, message)
         return redirect('digital_wardrobe:item_detail', pk=item.pk)
     if request.method == 'POST':
+        # instance=item -> form mengisi & mengubah pakaian ini
         form = ClothingItemForm(request.POST, request.FILES, instance=item)
         if form.is_valid():
-            item = form.save()
+            item = form.save()   # langsung simpan (pemilik tidak berubah, jadi tidak perlu commit=False)
             if is_ajax(request):
+                # Kartu versi terbaru untuk menggantikan kartu lama di grid
                 return JsonResponse({
                     'ok': True,
                     'pk': item.pk,
@@ -276,6 +343,7 @@ def item_update(request, pk):
             return JsonResponse({'ok': False, 'modal_html': _form_modal(request, form, item)}, status=400)
         return redirect(f"{reverse('digital_wardrobe:index')}?edit={item.pk}")
 
+    # GET: modal edit yang sudah terisi data pakaian
     if is_ajax(request):
         return JsonResponse({'ok': True, 'modal_html': _form_modal(request, ClothingItemForm(instance=item), item)})
     return redirect(f"{reverse('digital_wardrobe:index')}?edit={item.pk}")
@@ -287,6 +355,11 @@ def item_update(request, pk):
 @rate_limit('wardrobe-write', WRITE_LIMIT)
 @owner_required(ClothingItem, 'pakaian')
 def item_delete(request, pk):
+    """
+    Hapus satu pakaian (hanya POST, dilindungi CSRF).
+    Aturan arsip / hapus permanen ada di ClothingItem.remove_from_wardrobe().
+    HTMX: balasan kosong = kartu hilang dari grid; event di header HX-Trigger memunculkan toast.
+    """
     item = get_object_or_404(ClothingItem.objects.active(), pk=pk, user=request.user)
 
     # Cegah data yatim di modul Items for Swap / Swap Request (panduan §2.3)
@@ -304,15 +377,17 @@ def item_delete(request, pk):
         messages.error(request, message)
         return redirect('digital_wardrobe:item_detail', pk=item.pk)
 
-    name = item.name
+    name = item.name   # disimpan dulu, karena setelah dihapus permanen objeknya sudah tidak ada di database
     try:
-        result = item.remove_from_wardrobe()
+        result = item.remove_from_wardrobe()   # 'archived' atau 'deleted'
     except ValidationError as error:
+        # Jaga-jaga: swap request baru masuk di antara pengecekan di atas dan penghapusan
         message = ' '.join(error.messages)
         if is_htmx(request):
             return hx_response(_card(request, item), 'wardrobe:delete-failed', message=message)
         messages.error(request, message)
         return redirect('digital_wardrobe:item_detail', pk=item.pk)
+    # Pesan berbeda: kalau diarsipkan, user diberi tahu pakaian masih tampil di outfit & kalender
     if result == 'archived':
         message = (f'"{name}" sudah dihapus dari lemarimu. '
                    'Di outfit & Kalender Outfit, pakaian ini tetap tampil dengan status "Sudah dihapus dari lemari".')
@@ -330,6 +405,11 @@ def item_delete(request, pk):
 @require_POST
 @rate_limit('wardrobe-bulk', BULK_LIMIT)
 def item_bulk_delete(request):
+    """
+    Hapus banyak pakaian sekaligus (mode "Pilih" di Lemari Saya).
+    Validasi jumlah di sini; aturan hapus per pakaian ada di ClothingItemQuerySet.remove_many().
+    """
+    # Ambil id yang dicentang; buang yang bukan angka; set = otomatis buang yang dobel
     ids = {int(value) for value in request.POST.getlist('items') if value.isdigit()}
     if not ids:
         error = 'Pilih minimal 1 pakaian yang ingin dihapus.'
@@ -343,8 +423,10 @@ def item_bulk_delete(request):
         messages.error(request, error)
         return redirect('digital_wardrobe:index')
 
+    # remove_many hanya menyentuh pakaian di lemari user ini (id milik orang lain dihitung not_found)
     result = ClothingItem.objects.remove_many(request.user, ids)
     removed = result['archived'] + result['deleted']
+    # Susun pesan ringkasan: berapa dihapus, berapa dilewati, berapa tidak ditemukan
     parts = [f'{len(removed)} pakaian dihapus dari lemarimu.' if removed else 'Tidak ada pakaian yang dihapus.']
     if result['skipped']:
         names = ', '.join(f'"{item.name}"' for item in result['skipped'])
@@ -354,6 +436,7 @@ def item_bulk_delete(request):
     message = ' '.join(parts)
 
     if is_ajax(request):
+        # JavaScript memakai daftar id ini untuk menghapus kartu dari grid
         return JsonResponse({
             'ok': True,
             'removed': [item.pk for item in removed],
@@ -398,11 +481,14 @@ def with_tiles(outfit):
 
 
 def _outfit_card(request, outfit):
+    """HTML satu kartu outfit, untuk disisipkan/diganti tanpa reload."""
     return render_to_string('digital_wardrobe/partials/outfit_card.html',
                             {'outfit': with_tiles(outfit)}, request=request)
 
 
 def _outfit_modal(request, form, outfit=None):
+    """HTML modal form outfit. outfit=None -> modal tambah, ada outfit -> modal edit."""
+    # id pakaian yang sedang dicentang (supaya centangnya tetap ada saat modal dikirim ulang karena error)
     value = form['items'].value() or []
     selected = {int(pk) for pk in value if str(pk).isdigit()}
     return render_to_string('digital_wardrobe/partials/outfit_form_modal.html', {
@@ -421,13 +507,17 @@ def _outfit_modal(request, form, outfit=None):
 @wardrobe_login_required
 @rate_limit('wardrobe-write', WRITE_LIMIT)
 def outfit_create(request):
+    """
+    Buat outfit. Alurnya sama dengan item_create (GET = modal, POST = validasi & simpan).
+    OutfitForm menerima user supaya pilihan pakaian dibatasi ke lemari user ini.
+    """
     if request.method == 'POST':
         form = OutfitForm(request.POST, user=request.user)
         if form.is_valid():
-            outfit = form.save(commit=False)
-            outfit.user = request.user
-            outfit.save()
-            form.save_m2m()
+            outfit = form.save(commit=False)   # belum disimpan
+            outfit.user = request.user         # pemilik dari user yang login
+            outfit.save()                      # simpan dulu supaya outfit punya id
+            form.save_m2m()                    # baru simpan relasi many-to-many (pakaian yang dicentang)
             if is_ajax(request):
                 return JsonResponse({
                     'ok': True,
@@ -444,6 +534,7 @@ def outfit_create(request):
         return redirect(f"{reverse('digital_wardrobe:index')}?tab=outfit&add_outfit=1")
 
     # Pakaian yang langsung terpilih, mis. dari tombol "Pakai untuk Outfit" di detail pakaian
+    # (hanya kalau id-nya angka dan pakaian itu ada di lemari user ini)
     initial = {}
     item_pk = request.GET.get('item', '')
     if item_pk.isdigit() and ClothingItem.objects.in_wardrobe(request.user).filter(pk=item_pk).exists():
@@ -460,9 +551,11 @@ def outfit_create(request):
 @wardrobe_login_required
 @owner_required(Outfit, 'outfit')
 def outfit_detail(request, pk):
+    """Halaman detail outfit: daftar pakaian beserta statusnya dan jumlah jadwal di Kalender Outfit."""
     outfit = get_object_or_404(Outfit.objects.prefetch_related('items'), pk=pk, user=request.user)
     outfit_items = outfit_items_for(outfit)
     upcoming_total, history_total = schedule_counts(outfit)
+    # has_*: untuk menampilkan catatan di halaman kalau ada pakaian yang ditawarkan/dihapus/sudah di-swap
     return render(request, 'digital_wardrobe/outfit_detail.html', {
         'outfit': outfit,
         'outfit_items': outfit_items,
@@ -480,11 +573,12 @@ def outfit_detail(request, pk):
 @rate_limit('wardrobe-write', WRITE_LIMIT)
 @owner_required(Outfit, 'outfit')
 def outfit_update(request, pk):
+    """Edit outfit (nama, deskripsi, susunan pakaian). Alurnya sama dengan item_update."""
     outfit = get_object_or_404(Outfit, pk=pk, user=request.user)
     if request.method == 'POST':
         form = OutfitForm(request.POST, instance=outfit, user=request.user)
         if form.is_valid():
-            outfit = form.save()
+            outfit = form.save()   # save() tanpa commit=False sudah sekaligus menyimpan relasi many-to-many
             if is_ajax(request):
                 return JsonResponse({
                     'ok': True,
@@ -511,6 +605,7 @@ def outfit_update(request, pk):
 @rate_limit('wardrobe-write', WRITE_LIMIT)
 @owner_required(Outfit, 'outfit')
 def outfit_delete(request, pk):
+    """Hapus outfit (hanya POST). Pakaiannya TIDAK ikut terhapus, hanya hubungannya yang hilang."""
     outfit = get_object_or_404(Outfit, pk=pk, user=request.user)
     name = outfit.name
     # Jadwal mendatang ikut dihapus; riwayat (hari ini & sebelumnya) tetap ada di Kalender Outfit.

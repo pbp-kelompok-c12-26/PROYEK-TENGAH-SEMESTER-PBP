@@ -1,4 +1,5 @@
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db.models import BooleanField, Count, Exists, OuterRef, Value
 from rest_framework import status
 from rest_framework.authentication import SessionAuthentication
 from rest_framework.decorators import api_view, authentication_classes, permission_classes
@@ -7,7 +8,10 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .models import ItemForSwap
+from home.models import LikedSwapItem
+
+from .forms import swap_candidates
+from .models import ItemForSwap, get_photo_url
 from .serializers import ItemForSwapSerializer
 
 
@@ -50,6 +54,25 @@ class MyListingListAPIView(APIView):
         return Response(ItemForSwapSerializer(listings, many=True, context={'request': request}).data)
 
 
+class CandidateListAPIView(APIView):
+    """Pilihan "Tambahkan pakaian" pada form tambah (sama dengan ItemForSwapForm)."""
+    authentication_classes = [SessionAuthentication]
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        items = swap_candidates(request.user)
+        return Response([
+            {
+                'id': item.pk,
+                'name': item.name,
+                'size_label': item.size_label,
+                'label': f'{item.name} · {item.size_label}',
+                'photo_url': get_photo_url(item),
+            }
+            for item in items
+        ])
+
+
 class ListingDetailAPIView(APIView):
     authentication_classes = [SessionAuthentication]
     permission_classes = [AllowAny]
@@ -64,14 +87,51 @@ class ListingDetailAPIView(APIView):
                 raise PermissionDenied('Login diperlukan.')
             if listing.user_id != self.request.user.id:
                 raise PermissionDenied('Kamu tidak punya akses ke item swap ini.')
-        elif not is_publicly_available(listing) and (
-            not self.request.user.is_authenticated or listing.user_id != self.request.user.id
-        ):
-            raise NotFound('Item swap tidak ditemukan.')
         return listing
 
     def get(self, request, pk):
-        return Response(ItemForSwapSerializer(self.get_object(pk), context={'request': request}).data)
+        """Sama dengan views.detail: pemilik, listing yang masih bisa dijelajahi,
+        pihak request terkait, atau user yang sudah menyukai listing boleh melihat."""
+        listing = self.get_object(pk)
+        user = request.user
+        is_authenticated = user.is_authenticated
+        is_owner = is_authenticated and listing.user_id == user.id
+        is_liked = is_authenticated and LikedSwapItem.objects.filter(user=user, listing=listing).exists()
+        existing_request = None
+        has_related_request = False
+        if is_authenticated and not is_owner:
+            from swap_requests.models import SwapRequest
+            if is_publicly_available(listing):
+                existing_request = SwapRequest.objects.filter(
+                    requester=user,
+                    requested_item_id=listing.clothing_item_id,
+                    status__in=(SwapRequest.PENDING, SwapRequest.AWAITING),
+                    requester_hidden=False,
+                ).order_by('-created_at').first()
+            has_related_request = SwapRequest.objects.visible_to(user).filter(
+                requested_item_id=listing.clothing_item_id,
+            ).exists()
+        if not is_owner and not is_publicly_available(listing) and not has_related_request and not is_liked:
+            raise NotFound('Item swap tidak ditemukan.')
+
+        others = (ItemForSwap.objects.available().filter(user=listing.user)
+                  .exclude(pk=listing.pk).select_related('clothing_item', 'user')
+                  .annotate(like_count=Count('likes')))
+        if is_authenticated:
+            others = others.annotate(is_liked=Exists(LikedSwapItem.objects.filter(
+                user=user, listing_id=OuterRef('pk'),
+            )))
+        else:
+            others = others.annotate(is_liked=Value(False, output_field=BooleanField()))
+        context = {'request': request}
+        data = ItemForSwapSerializer(listing, context=context).data
+        data.update({
+            'is_owner': is_owner,
+            'existing_request_id': existing_request.pk if existing_request else None,
+            'can_request': bool(not is_owner and listing.is_available and not existing_request),
+            'others': ItemForSwapSerializer(others[:3], many=True, context=context).data,
+        })
+        return Response(data)
 
     def put(self, request, pk):
         return self._update(request, pk, False)
@@ -113,6 +173,13 @@ def listing_list(request):
 @permission_classes([IsAuthenticated])
 def my_listing_list(request):
     return MyListingListAPIView.as_view()(request._request)
+
+
+@api_view(['GET'])
+@authentication_classes([SessionAuthentication])
+@permission_classes([IsAuthenticated])
+def candidate_list(request):
+    return CandidateListAPIView.as_view()(request._request)
 
 
 @api_view(['GET', 'PUT', 'PATCH', 'DELETE'])

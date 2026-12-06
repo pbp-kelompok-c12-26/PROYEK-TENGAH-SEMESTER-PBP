@@ -43,7 +43,11 @@ import { toast } from '../../digital_wardrobe/js/toast.js';
             credentials: 'same-origin', headers,
         }).then(async (response) => {
             const data = await response.json().catch(() => ({}));
-            if (!response.ok) throw new Error(data.detail || 'Aksi belum berhasil diproses.');
+            if (!response.ok) {
+                // Format error API standar: pesan field pertama, lalu detail.
+                const firstField = data.errors ? Object.values(data.errors)[0] : null;
+                throw new Error((firstField && firstField[0]) || data.detail || 'Aksi belum berhasil diproses.');
+            }
             window.location.reload();
         }).catch((error) => {
             resetBusy(form);

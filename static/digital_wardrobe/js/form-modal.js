@@ -102,7 +102,10 @@ function setTotals(data, kind) {
 
 function apiErrorMessage(data) {
     if (!data) return 'Gagal menyimpan. Coba lagi.';
-    if (data.detail) return Array.isArray(data.detail) ? data.detail.join(' ') : data.detail;
+    // Format error API standar: { ok:false, code, error, detail, errors:{field:[...]} }
+    const fields = data.errors && typeof data.errors === 'object' ? data.errors : null;
+    if (fields && Object.keys(fields).length) data = fields;
+    else if (data.detail) return Array.isArray(data.detail) ? data.detail.join(' ') : data.detail;
     return Object.entries(data)
         .map(([field, errors]) => `${field}: ${(Array.isArray(errors) ? errors : [errors]).join(' ')}`)
         .join(' ') || 'Gagal menyimpan. Coba lagi.';

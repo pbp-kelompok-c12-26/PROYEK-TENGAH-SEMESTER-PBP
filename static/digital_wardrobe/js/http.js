@@ -24,7 +24,8 @@ async function readJson(response) {
  */
 export function handleDenied(status, data) {
     if (!(status in DENIED_MESSAGES)) return false;
-    toast(data?.message || DENIED_MESSAGES[status], true);
+    // 429 dari API membawa sisa waktu tunggu di `detail` (format error standar API)
+    toast(data?.message || (status === 429 && data?.detail) || DENIED_MESSAGES[status], true);
     if (status === 401) {
         setTimeout(() => window.location.assign(data?.login_url || '/accounts/login/'), 1500);
     }
