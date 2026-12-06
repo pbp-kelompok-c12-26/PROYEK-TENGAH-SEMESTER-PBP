@@ -20,6 +20,56 @@ Untuk `POST`, `PUT`, `PATCH`, dan `DELETE` dari browser, kirim cookie sesi dan
 header `X-CSRFToken` dari token `{% csrf_token %}`/cookie CSRF. Jangan gunakan
 `csrf_exempt`.
 
+## Dokumentasi interaktif (OpenAPI)
+
+Skema OpenAPI 3 dibuat otomatis oleh `drf-spectacular` dari serializer dan
+anotasi di `PROJECTS/api_schema.py`:
+
+| URL | Isi |
+| --- | --- |
+| `/api/docs/` | Swagger UI (bisa mencoba request langsung setelah login) |
+| `/api/redoc/` | Dokumentasi ReDoc |
+| `/api/schema/` | File skema OpenAPI (YAML; `?format=json` untuk JSON) |
+
+Periksa skema dengan `manage.py spectacular --validate --file NUL` (harus tanpa
+error dan warning).
+
+## Format error standar
+
+Semua error di bawah `/api/` memakai format yang sama
+(`PROJECTS/api_errors.py`):
+
+```json
+{
+  "ok": false,
+  "code": 400,
+  "error": "validation_error",
+  "detail": "Periksa kembali isian yang ditandai.",
+  "errors": {"shoe_size": ["Wajib diisi untuk sepatu."]}
+}
+```
+
+- `error`: `validation_error`, `not_authenticated`, `permission_denied`,
+  `not_found`, `method_not_allowed`, `conflict`, `throttled`, `server_error`.
+- `detail`: pesan yang bisa langsung ditampilkan; `errors`: error per field
+  (kosong kalau bukan error validasi).
+- Dipasang lewat `EXCEPTION_HANDLER` DRF (exception validasi/401/403/404/429 dan
+  exception tak terduga → 500 JSON, tercatat di log) dan `ApiErrorMiddleware`
+  (respons error yang dikembalikan langsung oleh view, mis. 409).
+
+## Rate limit
+
+DRF throttling (`PROJECTS/throttles.py`), batas bisa diubah lewat env:
+
+| Scope | Default | Env |
+| --- | --- | --- |
+| Tamu (per IP) | 60/menit | `API_RATE_ANON` |
+| User login (semua request) | 300/menit | `API_RATE_USER` |
+| User login, request tulis (POST/PUT/PATCH/DELETE) | 30/menit | `API_RATE_USER_WRITE` |
+
+Melebihi batas → `429` dengan header `Retry-After` dan `error: "throttled"`.
+Wrapper `@api_view` yang memanggil class view lagi hanya dihitung satu kali.
+
 ## Endpoint
 
 | Method | Endpoint | Fungsi |
@@ -37,6 +87,13 @@ header `X-CSRFToken` dari token `{% csrf_token %}`/cookie CSRF. Jangan gunakan
 | POST | `/api/swap-requests/<id>/confirm/` | Pihak swap memilih `{"choice":"done"}` atau `cancel` |
 | GET, POST | `/api/outfit-calendar/schedules/` | Daftar/buat jadwal sendiri |
 | GET, PUT, PATCH, DELETE | `/api/outfit-calendar/schedules/<id>/` | CRUD jadwal sendiri |
+| GET | `/api/home/catalog/` | Katalog Jelajahi (filter, urutan, 12 per halaman) |
+| GET | `/api/home/liked/` | Pakaian yang disukai |
+| POST | `/api/home/items-for-swap/<id>/like/` | Suka / batal suka listing |
+
+Endpoint akun mobile (`/auth/profile/edit/`, `/auth/password/`, `/auth/delete/`,
+`/auth/u/<username>/`) ada di `accounts/account_api.py` dan memakai format error
+yang sama.
 
 Field server-managed—pemilik pakaian/listing, status dan waktu swap, status
 listing, catatan kepemilikan, serta snapshot jadwal—bersifat read-only. Serializer
@@ -50,7 +107,8 @@ model yang sudah digunakan halaman web.
 ```powershell
 .\env\Scripts\python.exe -m pip install -r requirements.txt
 .\env\Scripts\python.exe manage.py check
-.\env\Scripts\python.exe manage.py test PROJECTS.test_api
+.\env\Scripts\python.exe manage.py test PROJECTS.test_api PROJECTS.tests_api_infra
+.\env\Scripts\python.exe manage.py spectacular --validate --file NUL
 ```
 
 `PROJECTS.test_api` memakai `APIClient` dan meliputi CRUD (termasuk PUT dan
