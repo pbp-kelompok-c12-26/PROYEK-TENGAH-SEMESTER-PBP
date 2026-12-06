@@ -17,6 +17,19 @@ from swap_requests.models import SwapRequest
 from .forms import RegisterForm, StyledPasswordChangeForm, UserProfileForm
 from .models import UserProfile
 
+def profile_stats(user):
+    """Angka ringkasan di halaman Profil Saya (dipakai juga oleh API mobile)."""
+    return {
+        "wardrobe_count": ClothingItem.objects.in_wardrobe(user).count(),
+        "swap_count": ClothingItem.objects.listed_for_swap(user).count(),
+        "completed_swap_count": SwapRequest.objects.filter(
+            Q(requester=user) | Q(owner=user),
+            status=SwapRequest.COMPLETED,
+        ).count(),
+        "likes_received_count": LikedSwapItem.objects.filter(listing__user=user).count(),
+    }
+
+
 def register(request):
     form = RegisterForm(request.POST or None)
     if request.method == "POST" and form.is_valid():
@@ -58,13 +71,6 @@ def logout_user(request):
 @login_required(login_url='accounts:login')
 def profile(request):
     user_profile = UserProfile.for_user(request.user)
-    wardrobe_count = ClothingItem.objects.in_wardrobe(request.user).count()
-    swap_count = ClothingItem.objects.listed_for_swap(request.user).count()
-    completed_swap_count = SwapRequest.objects.filter(
-        Q(requester=request.user) | Q(owner=request.user),
-        status=SwapRequest.COMPLETED,
-    ).count()
-    likes_received_count = LikedSwapItem.objects.filter(listing__user=request.user).count()
 
     swap_listings = list(
         ItemForSwap.objects.available()
@@ -78,10 +84,7 @@ def profile(request):
 
     return render(request, "accounts/profile.html", {
         "profile": user_profile,
-        "wardrobe_count": wardrobe_count,
-        "swap_count": swap_count,
-        "completed_swap_count": completed_swap_count,
-        "likes_received_count": likes_received_count,
+        **profile_stats(request.user),
         "swap_listings": swap_listings,
     })
 
