@@ -2180,7 +2180,9 @@ body.wd-no-scroll {
 /* =========================================================
    Halaman penolakan akses (templates/digital_wardrobe/error.html, security.py)
    ========================================================= */
-.wd-error {
+/* Hanya halaman error (section.wd-empty.wd-error), supaya pesan error field (p.wd-error)
+   di form tidak ikut mendapat margin 3rem. */
+.wd-empty.wd-error {
     max-width: 36rem;
     margin: 3rem auto 0;
 }

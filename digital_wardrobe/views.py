@@ -486,6 +486,30 @@ def _outfit_card(request, outfit):
                             {'outfit': with_tiles(outfit)}, request=request)
 
 
+# Kartu HTML untuk UI tanpa reload: data ditulis lewat API DRF (serializer = satu-satunya
+# kontrak tulis), lalu JS mengambil kartu yang dirender server di sini dan menyisipkannya ke grid.
+@wardrobe_login_required
+@owner_required(ClothingItem, 'pakaian')
+def item_card(request, pk):
+    item = get_object_or_404(ClothingItem.objects.active(), pk=pk, user=request.user)
+    return JsonResponse({
+        'ok': True,
+        'card_html': _card(request, item),
+        'total_items': ClothingItem.objects.in_wardrobe(request.user).count(),
+    })
+
+
+@wardrobe_login_required
+@owner_required(Outfit, 'outfit')
+def outfit_card(request, pk):
+    outfit = get_object_or_404(Outfit.objects.prefetch_related('items'), pk=pk, user=request.user)
+    return JsonResponse({
+        'ok': True,
+        'card_html': _outfit_card(request, outfit),
+        'total_outfits': Outfit.objects.filter(user=request.user).count(),
+    })
+
+
 def _outfit_modal(request, form, outfit=None):
     """HTML modal form outfit. outfit=None -> modal tambah, ada outfit -> modal edit."""
     # id pakaian yang sedang dicentang (supaya centangnya tetap ada saat modal dikirim ulang karena error)

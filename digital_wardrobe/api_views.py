@@ -71,18 +71,34 @@ class ClothingItemDetailAPIView(SessionAPIView):
         item = self.get_object(pk)
         if response := self._locked_response(item):
             return response
+        name = item.name
         try:
-            item.remove_from_wardrobe()
+            result = item.remove_from_wardrobe()   # 'archived' atau 'deleted'
         except DjangoValidationError as error:
             return Response({'detail': ' '.join(error.messages)}, status=409)
-        return Response(status=status.HTTP_204_NO_CONTENT)
+        # Pesan & total sama dengan views.item_delete, supaya web bisa menghapus kartu tanpa reload.
+        message = f'"{name}" sudah dihapus dari lemarimu.'
+        if result == 'archived':
+            message += (' Di outfit & Kalender Outfit, pakaian ini tetap tampil dengan status '
+                        '"Sudah dihapus dari lemari".')
+        return Response({
+            'ok': True,
+            'result': result,
+            'message': message,
+            'total_items': ClothingItem.objects.in_wardrobe(request.user).count(),
+        })
 
 
 class ClothingItemBulkDeleteAPIView(SessionAPIView):
     """Aksi batch untuk UI Lemari; tetap menggunakan aturan model yang sama."""
 
     def post(self, request):
-        raw_ids = request.data.get('items', [])
+        # Form multipart (web) mengirim beberapa nilai `items`; .get() hanya mengambil yang
+        # terakhir, jadi pakai getlist. JSON (mobile) mengirim list biasa.
+        if hasattr(request.data, 'getlist'):
+            raw_ids = request.data.getlist('items')
+        else:
+            raw_ids = request.data.get('items', [])
         if not isinstance(raw_ids, list):
             raw_ids = [raw_ids]
         ids = {int(value) for value in raw_ids if str(value).isdigit()}
@@ -142,10 +158,17 @@ class OutfitDetailAPIView(SessionAPIView):
 
     def delete(self, request, pk):
         outfit = self.get_object(pk)
+        name = outfit.name
         upcoming = outfit.schedules.filter(date__gt=timezone.localdate())
+        removed = upcoming.count()
         upcoming.delete()
         outfit.delete()
-        return Response(status=status.HTTP_204_NO_CONTENT)
+        note = f' {removed} jadwal mendatang di Kalender Outfit ikut dihapus.' if removed else ''
+        return Response({
+            'ok': True,
+            'message': f'Outfit "{name}" sudah dihapus. Pakaiannya tetap ada di lemarimu.{note}',
+            'total_outfits': Outfit.objects.filter(user=request.user).count(),
+        })
 
 
 # Function-based wrappers mengikuti pola Tutorial 07. Class API di atas tetap

@@ -1,6 +1,8 @@
 {% load static %}
 {# Wadah modal tambah/edit, pop-up hapus, dan toast. Logikanya: static/digital_wardrobe/js/ (main.js) #}
-<div id="modal-root" data-index-url="{% url 'digital_wardrobe:index' %}"></div>
+<div id="modal-root" data-index-url="{% url 'digital_wardrobe:index' %}"
+     data-item-card-url="{% url 'digital_wardrobe:item_card' 0 %}"
+     data-outfit-card-url="{% url 'digital_wardrobe:outfit_card' 0 %}"></div>
 {% include 'digital_wardrobe/partials/delete_modal.html' %}
 {% include 'digital_wardrobe/partials/messages.html' %}
 {# HTMX disimpan lokal (tanpa CDN): filter, pindah tab, & hapus tanpa reload #}
