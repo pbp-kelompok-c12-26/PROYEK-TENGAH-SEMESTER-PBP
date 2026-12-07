@@ -124,10 +124,15 @@ class SwapRequestBulkDeleteAPIView(SwapRequestAPIView):
         if not isinstance(values, list):
             values = [values]
         ids = {int(value) for value in values if str(value).isdigit()}
-        swaps = list(SwapRequest.objects.visible_to(request.user).filter(pk__in=ids)
-                     .exclude(status=SwapRequest.AWAITING).select_for_update())
         processed = 0
+        # Sama dengan views.bulk_delete: select_for_update() wajib dijalankan DI DALAM
+        # transaksi. Kalau di luar, PostgreSQL (PWS) error "select_for_update cannot be
+        # used outside of a transaction" (SQLite lokal mengabaikannya, jadi tidak terlihat).
         with transaction.atomic():
+            swaps = list(SwapRequest.objects.visible_to(request.user).filter(pk__in=ids)
+                         .exclude(status=SwapRequest.AWAITING)
+                         # Hindari mengunci sisi nullable dari LEFT JOIN di PostgreSQL.
+                         .select_related(None).select_for_update())
             for swap in swaps:
                 if _delete_swap_for_party(swap, request.user):
                     processed += 1

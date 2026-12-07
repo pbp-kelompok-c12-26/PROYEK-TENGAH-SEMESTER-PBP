@@ -1,6 +1,7 @@
 """Test field & endpoint API Swap Request yang dipakai aplikasi mobile (Flutter)."""
 from rest_framework.test import APIClient
-from django.test import TestCase
+from django.db import connection
+from django.test import TestCase, TransactionTestCase
 
 from .models import SwapRequest
 from .tests import SwapDataMixin
@@ -93,3 +94,51 @@ class SwapRequestMobileAPITests(SwapDataMixin, TestCase):
         self.assertEqual(next(row for row in listed if row['id'] == swap.pk)['unread_count'], 0)
         self.assertEqual(self.api(self.outsider).get(
             f'/api/swap-requests/item/{listing.clothing_item_id}/').status_code, 404)
+
+
+class SwapRequestBulkDeleteAPITests(SwapDataMixin, TransactionTestCase):
+    """POST /api/swap-requests/bulk-delete/ (tombol "Hapus pilihan" di aplikasi).
+
+    Memakai TransactionTestCase: TestCase biasa membungkus setiap test dalam transaksi,
+    jadi kesalahan "select_for_update di luar transaksi" tidak akan pernah terlihat.
+    """
+
+    def setUp(self):
+        self.setUpTestData()  # TransactionTestCase tidak menjalankan setUpTestData sendiri
+        self.client = APIClient()
+        self.client.force_login(self.requester)
+
+    def bulk_delete(self, ids):
+        return self.client.post('/api/swap-requests/bulk-delete/', {'swap_ids': ids}, format='json')
+
+    def test_deletes_selected_requests_and_skips_awaiting(self):
+        pending = self.make_swap()
+        rejected = self.make_swap(status=SwapRequest.REJECTED)
+        awaiting = self.make_swap(status=SwapRequest.AWAITING)
+
+        response = self.bulk_delete([pending.pk, rejected.pk, awaiting.pk])
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data, {'ok': True, 'processed': 2})
+        self.assertFalse(SwapRequest.objects.filter(pk=pending.pk).exists())
+        rejected.refresh_from_db()
+        self.assertTrue(rejected.requester_hidden)
+        awaiting.refresh_from_db()
+        self.assertFalse(awaiting.requester_hidden)
+
+    def test_selects_requests_inside_a_transaction(self):
+        """Di PostgreSQL (PWS), SELECT ... FOR UPDATE di luar transaksi = error 500."""
+        swap = self.make_swap()
+        table = SwapRequest._meta.db_table
+        selects_outside_transaction = []
+
+        def watch(execute, sql, params, many, context):
+            if sql.lstrip().upper().startswith('SELECT') and f'FROM "{table}"' in sql                     and not connection.in_atomic_block:
+                selects_outside_transaction.append(sql)
+            return execute(sql, params, many, context)
+
+        with connection.execute_wrapper(watch):
+            response = self.bulk_delete([swap.pk])
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(selects_outside_transaction, [])
