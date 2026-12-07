@@ -157,3 +157,28 @@ class ApiDocumentationTests(APITestCase):
     def test_swagger_and_redoc_pages(self):
         self.assertContains(self.client.get('/api/docs/'), 'swagger-ui')
         self.assertContains(self.client.get('/api/redoc/'), 'redoc')
+
+
+class SafeFileCacheTests(APITestCase):
+    """File cache yang terkunci request lain (Windows) tidak boleh membuat API 500."""
+
+    def setUp(self):
+        import tempfile
+        from PROJECTS.cache import SafeFileBasedCache
+        self.dir = tempfile.mkdtemp()
+        self.cache = SafeFileBasedCache(self.dir, {})
+
+    def tearDown(self):
+        import shutil
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def test_locked_file_is_treated_as_cache_miss(self):
+        self.cache.set('kuota', [1, 2, 3])
+        locked = PermissionError(32, 'The process cannot access the file')
+        with patch('os.remove', side_effect=locked), \
+                patch.object(self.cache, '_is_expired', side_effect=locked):
+            self.assertEqual(self.cache.get('kuota', 'default'), 'default')
+        with patch('django.core.cache.backends.filebased.file_move_safe', side_effect=locked):
+            self.cache.set('kuota', [4])  # tidak melempar error
+        self.assertTrue(self.cache.add('baru', 1))
+        self.assertEqual(self.cache.get('kuota'), [1, 2, 3])

@@ -192,7 +192,8 @@ else:
 # (mis. beberapa worker gunicorn) memakai cache yang sama.
 CACHES = {
     'default': {
-        'BACKEND': 'django.core.cache.backends.filebased.FileBasedCache',
+        # Aman dari file cache yang terkunci di Windows (lihat PROJECTS/cache.py).
+        'BACKEND': 'PROJECTS.cache.SafeFileBasedCache',
         'LOCATION': os.getenv('CACHE_DIR', os.path.join(tempfile.gettempdir(), 'swapdrobe_cache')),
         'TIMEOUT': 24 * 60 * 60,
     }

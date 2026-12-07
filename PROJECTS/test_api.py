@@ -71,7 +71,12 @@ class SwapDrobeAPITestCase(APITestCase):
             'condition': 'like_new', 'color': 'pastel', 'description': '',
             'image': self.upload_image(),
         }, format='multipart').status_code, 200)
-        self.assertEqual(client.delete(f'/api/digital-wardrobe/items/{pk}/').status_code, 204)
+        response = client.delete(f'/api/digital-wardrobe/items/{pk}/')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()['result'], 'deleted')
+        self.assertIn('"Replaced" sudah dihapus dari lemarimu.', response.json()['message'])
+        self.assertEqual(response.json()['total_items'],
+                         ClothingItem.objects.in_wardrobe(self.owner).count())
         self.assertEqual(client.delete('/api/digital-wardrobe/items/').status_code, 405)
 
         self.assertEqual(
@@ -172,6 +177,17 @@ class SwapDrobeAPITestCase(APITestCase):
         self.assertEqual(
             self.session_client(self.outsider).get(f'/api/items-for-swap/{other.pk}/').status_code, 404,
         )
+
+    def test_bulk_delete_multipart_removes_every_selected_item(self):
+        # Form web mengirim beberapa nilai `items` (multipart); semua harus terhapus, bukan hanya yang terakhir.
+        client = self.session_client(self.owner)
+        ids = [ClothingItem.objects.create(
+            user=self.owner, name=f'Bulk {n}', category='top', size='M', gender='unisex',
+            condition='good', color='neutral').pk for n in range(3)]
+        response = client.post('/api/digital-wardrobe/items/bulk-delete/', {'items': ids[:2]}, format='multipart')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(sorted(response.json()['removed']), sorted(ids[:2]))
+        self.assertEqual(list(ClothingItem.objects.filter(pk__in=ids).values_list('pk', flat=True)), [ids[2]])
 
     def test_bulk_delete_and_read_only_owner(self):
         client = self.session_client(self.owner)

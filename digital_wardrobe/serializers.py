@@ -9,6 +9,24 @@ ALLOWED_IMAGE_TYPES = ('image/jpeg', 'image/png')
 ALLOWED_IMAGE_EXTS = ('.jpg', '.jpeg', '.png')
 
 
+REQUIRED = 'Wajib diisi.'
+
+
+def _indonesian_errors(fields, names, extra=None):
+    """Pesan error sama dengan ClothingItemForm/OutfitForm (bukan bawaan DRF berbahasa Inggris)."""
+    for name in names:
+        field = fields.get(name)
+        if field is None or field.read_only:
+            continue
+        field.error_messages.update({
+            'required': REQUIRED, 'blank': REQUIRED, 'null': REQUIRED,
+            'invalid_choice': 'Pilihan tidak valid.',
+        })
+    for name, messages in (extra or {}).items():
+        if name in fields:
+            fields[name].error_messages.update(messages)
+
+
 class ClothingItemSerializer(serializers.ModelSerializer):
     """Representasi pakaian pribadi; flag lintas-modul hanya untuk dibaca."""
 
@@ -32,6 +50,22 @@ class ClothingItemSerializer(serializers.ModelSerializer):
             'deleted_at', 'created_at', 'updated_at',
         ]
         extra_kwargs = {'image': {'required': True}}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        _indonesian_errors(self.fields, ['name', 'category', 'size', 'shoe_size', 'gender', 'condition', 'color'], {
+            'shoe_size': {
+                'min_value': f'Ukuran sepatu minimal {ClothingItem.SHOE_SIZE_MIN}.',
+                'max_value': f'Ukuran sepatu maksimal {ClothingItem.SHOE_SIZE_MAX}.',
+                'invalid': 'Ukuran sepatu harus berupa angka.',
+            },
+            'image': {
+                'required': 'Foto pakaian wajib diunggah.',
+                'empty': 'Foto pakaian wajib diunggah.',
+                'invalid': 'File harus berupa foto JPG atau PNG.',
+                'invalid_image': 'File harus berupa foto JPG atau PNG.',
+            },
+        })
 
     def validate(self, attrs):
         category = attrs.get('category', getattr(self.instance, 'category', None))
@@ -74,6 +108,15 @@ class OutfitSerializer(serializers.ModelSerializer):
         model = Outfit
         fields = ['id', 'name', 'description', 'items', 'item_ids', 'created_at', 'updated_at']
         read_only_fields = ['created_at', 'updated_at']
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        _indonesian_errors(self.fields, ['name'])
+        pick = 'Pilih minimal 1 pakaian.'
+        invalid = 'Pakaian yang dipilih tidak valid.'
+        item_ids = self.fields['item_ids']
+        item_ids.error_messages.update({'required': pick, 'empty': pick, 'null': pick, 'not_a_list': invalid})
+        item_ids.child_relation.error_messages.update({'does_not_exist': invalid, 'incorrect_type': invalid})
 
     def validate_item_ids(self, items):
         user = self.context['request'].user

@@ -77,7 +77,14 @@ annotate(
                         summary='Ubah sebagian pakaian', request={'multipart/form-data': ClothingItemSerializer},
                         responses={200: ClothingItemSerializer, **errors(400, 404, 409), **AUTH}),
     delete=extend_schema(tags=TAG_WARDROBE, operation_id='wardrobe_items_destroy', summary='Hapus pakaian',
-                         responses={**NO_CONTENT, **errors(404, 409), **AUTH}),
+                         description='Diarsipkan kalau pernah dipakai (outfit/kalender/listing), '
+                                     'selain itu dihapus permanen.',
+                         responses={200: inline_serializer('ItemDeleted', {
+                             'ok': serializers.BooleanField(),
+                             'result': serializers.ChoiceField(choices=['archived', 'deleted']),
+                             'message': serializers.CharField(),
+                             'total_items': serializers.IntegerField(),
+                         }), **errors(404, 409), **AUTH}),
 )
 annotate(
     wardrobe.clothing_item_bulk_delete,
@@ -104,7 +111,12 @@ annotate(
                         summary='Ubah sebagian outfit', request=OutfitSerializer,
                         responses={200: OutfitSerializer, **errors(400, 404), **AUTH}),
     delete=extend_schema(tags=TAG_WARDROBE, operation_id='wardrobe_outfits_destroy', summary='Hapus outfit',
-                         responses={**NO_CONTENT, **errors(404), **AUTH}),
+                         description='Jadwal mendatang di Kalender Outfit ikut dihapus; riwayat tetap ada.',
+                         responses={200: inline_serializer('OutfitDeleted', {
+                             'ok': serializers.BooleanField(),
+                             'message': serializers.CharField(),
+                             'total_outfits': serializers.IntegerField(),
+                         }), **errors(404), **AUTH}),
 )
 
 # ---------------------------------------------------------------- Items for Swap
