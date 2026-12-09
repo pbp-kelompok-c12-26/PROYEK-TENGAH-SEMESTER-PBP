@@ -1,8 +1,6 @@
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from rest_framework import status
-from rest_framework.authentication import SessionAuthentication
-from rest_framework.decorators import api_view, authentication_classes, permission_classes
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -32,7 +30,6 @@ def _unread_count(user):
 
 
 class SwapRequestAPIView(APIView):
-    authentication_classes = [SessionAuthentication]
     permission_classes = [IsAuthenticated]
 
     def get_object(self, pk):
@@ -226,52 +223,3 @@ class SwapRequestItemRequestsAPIView(SwapRequestAPIView):
             'cycle': cycle_scope if cycle_scope is not None else '',
             'requests': SwapRequestSerializer(swaps, many=True, context={'request': request}).data,
         })
-
-
-@api_view(['GET'])
-@authentication_classes([SessionAuthentication])
-@permission_classes([IsAuthenticated])
-def swap_request_form_context(request):
-    return SwapRequestFormContextAPIView.as_view()(request._request)
-
-
-@api_view(['GET'])
-@authentication_classes([SessionAuthentication])
-@permission_classes([IsAuthenticated])
-def swap_request_item_requests(request, item_id):
-    return SwapRequestItemRequestsAPIView.as_view()(request._request, item_id=item_id)
-
-
-@api_view(['GET', 'POST'])
-@authentication_classes([SessionAuthentication])
-@permission_classes([IsAuthenticated])
-def swap_request_list(request):
-    return SwapRequestListAPIView.as_view()(request._request)
-
-
-@api_view(['GET', 'PUT', 'PATCH', 'DELETE'])
-@authentication_classes([SessionAuthentication])
-@permission_classes([IsAuthenticated])
-def swap_request_detail(request, pk):
-    return SwapRequestDetailAPIView.as_view()(request._request, pk=pk)
-
-
-@api_view(['POST'])
-@authentication_classes([SessionAuthentication])
-@permission_classes([IsAuthenticated])
-def swap_request_respond(request, pk):
-    return SwapRequestRespondAPIView.as_view()(request._request, pk=pk)
-
-
-@api_view(['POST'])
-@authentication_classes([SessionAuthentication])
-@permission_classes([IsAuthenticated])
-def swap_request_confirm(request, pk):
-    return SwapRequestConfirmAPIView.as_view()(request._request, pk=pk)
-
-
-@api_view(['POST'])
-@authentication_classes([SessionAuthentication])
-@permission_classes([IsAuthenticated])
-def swap_request_bulk_delete(request):
-    return SwapRequestBulkDeleteAPIView.as_view()(request._request)

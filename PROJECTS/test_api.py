@@ -272,9 +272,10 @@ class SwapDrobeAPITestCase(APITestCase):
         self.assertEqual(client.delete(f'/api/outfit-calendar/schedules/{schedule_pk}/').status_code, 204)
 
     def test_private_endpoints_reject_anonymous_users(self):
-        self.assertEqual(APIClient().get('/api/digital-wardrobe/items/').status_code, 403)
-        self.assertEqual(APIClient().get('/api/swap-requests/').status_code, 403)
-        self.assertEqual(APIClient().get('/api/outfit-calendar/schedules/').status_code, 403)
+        # TokenAuthentication ada di urutan pertama, jadi tamu mendapat 401 (Tutorial 10).
+        self.assertEqual(APIClient().get('/api/digital-wardrobe/items/').status_code, 401)
+        self.assertEqual(APIClient().get('/api/swap-requests/').status_code, 401)
+        self.assertEqual(APIClient().get('/api/outfit-calendar/schedules/').status_code, 401)
 
 
 class HomeCatalogAPITests(SwapDrobeAPITestCase):

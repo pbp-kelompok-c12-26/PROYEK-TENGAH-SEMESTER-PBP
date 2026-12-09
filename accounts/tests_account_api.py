@@ -1,6 +1,7 @@
 """Test endpoint akun mobile (accounts/account_api.py)."""
 from django.contrib.auth.models import User
 from django.test import TestCase
+from rest_framework.authtoken.models import Token
 
 from home.tests import WilayahAPIMixin
 
@@ -17,7 +18,9 @@ class AccountAPITests(WilayahAPIMixin, TestCase):
         profile.save()
 
     def login(self):
-        self.client.login(username='alice', password='Password123!')
+        """Seperti aplikasi mobile: semua request berikutnya membawa header token."""
+        token, _ = Token.objects.get_or_create(user=self.user)
+        self.client.defaults['HTTP_AUTHORIZATION'] = f'Token {token.key}'
 
     def test_endpoints_require_login(self):
         self.assertEqual(self.client.get('/auth/profile/edit/').status_code, 401)
@@ -75,7 +78,7 @@ class AccountAPITests(WilayahAPIMixin, TestCase):
         })
         self.assertEqual(ok.status_code, 200)
         self.assertEqual(ok.json()['message'], 'Password berhasil diganti.')
-        # Sesi tetap aktif setelah ganti password (update_session_auth_hash)
+        # Token tetap berlaku setelah ganti password
         self.assertEqual(self.client.get('/auth/profile/edit/').status_code, 200)
 
     def test_delete_account_logs_out(self):

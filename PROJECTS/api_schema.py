@@ -1,8 +1,8 @@
 """
-Anotasi OpenAPI (drf-spectacular) untuk endpoint /api/.
+Anotasi OpenAPI (drf-spectacular) untuk endpoint /api/ dan /auth/.
 
-View API tiap modul memakai pola function wrapper (Tutorial 07) di atas class
-APIView, sehingga drf-spectacular tidak bisa menebak serializer-nya sendiri.
+View API tiap modul berupa class APIView yang menyusun respons sendiri (bukan
+GenericAPIView), sehingga drf-spectacular tidak bisa menebak serializer-nya.
 Anotasi dikumpulkan di sini supaya kode modul tidak perlu diubah; modul ini
 diimpor oleh PROJECTS/urls.py sebelum skema dibuat.
 """
@@ -12,6 +12,8 @@ from drf_spectacular.utils import (
 )
 from rest_framework import serializers
 
+from accounts import account_api as account
+from accounts import auth_views as auth
 from digital_wardrobe import api_views as wardrobe
 from digital_wardrobe.serializers import ClothingItemSerializer, OutfitSerializer
 from home import api_views as home
@@ -51,7 +53,7 @@ OK_OBJECT = OpenApiResponse(OpenApiTypes.OBJECT)
 
 
 def annotate(view, **methods):
-    """Pasang extend_schema per method HTTP pada function view @api_view (in place)."""
+    """Pasang extend_schema per method HTTP pada class APIView (in place)."""
     extend_schema_view(**methods)(view)
 
 
@@ -59,7 +61,7 @@ def annotate(view, **methods):
 
 TAG_WARDROBE = ['Digital Wardrobe']
 annotate(
-    wardrobe.clothing_item_list,
+    wardrobe.ClothingItemListAPIView,
     get=extend_schema(tags=TAG_WARDROBE, operation_id='wardrobe_items_list', summary='Daftar pakaian di lemari',
                       responses={200: ClothingItemSerializer(many=True), **AUTH}),
     post=extend_schema(tags=TAG_WARDROBE, operation_id='wardrobe_items_create', summary='Tambah pakaian (multipart)',
@@ -67,7 +69,7 @@ annotate(
                        responses={201: ClothingItemSerializer, **errors(400), **AUTH}),
 )
 annotate(
-    wardrobe.clothing_item_detail,
+    wardrobe.ClothingItemDetailAPIView,
     get=extend_schema(tags=TAG_WARDROBE, operation_id='wardrobe_items_retrieve', summary='Detail pakaian',
                       responses={200: ClothingItemSerializer, **errors(404), **AUTH}),
     put=extend_schema(tags=TAG_WARDROBE, operation_id='wardrobe_items_update', summary='Ubah pakaian',
@@ -87,7 +89,7 @@ annotate(
                          }), **errors(404, 409), **AUTH}),
 )
 annotate(
-    wardrobe.clothing_item_bulk_delete,
+    wardrobe.ClothingItemBulkDeleteAPIView,
     post=extend_schema(
         tags=TAG_WARDROBE, operation_id='wardrobe_items_bulk_delete', summary='Hapus banyak pakaian (maks. 50)',
         request=inline_serializer('BulkDeleteItemsRequest', {'items': serializers.ListField(child=serializers.IntegerField())}),
@@ -95,14 +97,14 @@ annotate(
     ),
 )
 annotate(
-    wardrobe.outfit_list,
+    wardrobe.OutfitListAPIView,
     get=extend_schema(tags=TAG_WARDROBE, operation_id='wardrobe_outfits_list', summary='Daftar outfit',
                       responses={200: OutfitSerializer(many=True), **AUTH}),
     post=extend_schema(tags=TAG_WARDROBE, operation_id='wardrobe_outfits_create', summary='Buat outfit (1–5 pakaian)',
                        request=OutfitSerializer, responses={201: OutfitSerializer, **errors(400), **AUTH}),
 )
 annotate(
-    wardrobe.outfit_detail,
+    wardrobe.OutfitDetailAPIView,
     get=extend_schema(tags=TAG_WARDROBE, operation_id='wardrobe_outfits_retrieve', summary='Detail outfit',
                       responses={200: OutfitSerializer, **errors(404), **AUTH}),
     put=extend_schema(tags=TAG_WARDROBE, operation_id='wardrobe_outfits_update', summary='Ubah outfit',
@@ -123,7 +125,7 @@ annotate(
 
 TAG_SWAP_ITEMS = ['Items for Swap']
 annotate(
-    listings.listing_list,
+    listings.ListingListAPIView,
     get=extend_schema(tags=TAG_SWAP_ITEMS, operation_id='listings_list', summary='Listing tersedia milik pengguna lain',
                       responses={200: ItemForSwapSerializer(many=True)}),
     post=extend_schema(tags=TAG_SWAP_ITEMS, operation_id='listings_create', summary='Tawarkan pakaian dari lemari',
@@ -131,12 +133,12 @@ annotate(
                        responses={201: ItemForSwapSerializer, **errors(400, 409), **AUTH}),
 )
 annotate(
-    listings.my_listing_list,
+    listings.MyListingListAPIView,
     get=extend_schema(tags=TAG_SWAP_ITEMS, operation_id='listings_mine', summary='Item Swap Saya',
                       responses={200: ItemForSwapSerializer(many=True), **AUTH}),
 )
 annotate(
-    listings.candidate_list,
+    listings.CandidateListAPIView,
     get=extend_schema(
         tags=TAG_SWAP_ITEMS, operation_id='listings_candidates', summary='Pakaian lemari yang bisa ditawarkan',
         responses={200: inline_serializer('SwapCandidate', {
@@ -147,7 +149,7 @@ annotate(
     ),
 )
 annotate(
-    listings.listing_detail,
+    listings.ListingDetailAPIView,
     get=extend_schema(tags=TAG_SWAP_ITEMS, operation_id='listings_retrieve',
                       summary='Detail listing (+ is_owner, can_request, existing_request_id, others)',
                       responses={200: ItemForSwapSerializer, **errors(404)}),
@@ -165,7 +167,7 @@ annotate(
 
 TAG_CALENDAR = ['Outfit Calendar']
 annotate(
-    calendar.schedule_list,
+    calendar.OutfitScheduleListAPIView,
     get=extend_schema(tags=TAG_CALENDAR, operation_id='schedules_list', summary='Jadwal outfit',
                       responses={200: OutfitScheduleSerializer(many=True), **AUTH}),
     post=extend_schema(tags=TAG_CALENDAR, operation_id='schedules_create', summary='Jadwalkan outfit',
@@ -173,7 +175,7 @@ annotate(
                        responses={201: OutfitScheduleSerializer, **errors(400), **AUTH}),
 )
 annotate(
-    calendar.schedule_detail,
+    calendar.OutfitScheduleDetailAPIView,
     get=extend_schema(tags=TAG_CALENDAR, operation_id='schedules_retrieve', summary='Detail jadwal',
                       responses={200: OutfitScheduleSerializer, **errors(404), **AUTH}),
     put=extend_schema(tags=TAG_CALENDAR, operation_id='schedules_update', summary='Ubah jadwal',
@@ -190,7 +192,7 @@ annotate(
 
 TAG_REQUESTS = ['Swap Requests']
 annotate(
-    swaps.swap_request_list,
+    swaps.SwapRequestListAPIView,
     get=extend_schema(tags=TAG_REQUESTS, operation_id='swap_requests_list', summary='Request masuk & keluar',
                       responses={200: SwapRequestSerializer(many=True), **AUTH}),
     post=extend_schema(tags=TAG_REQUESTS, operation_id='swap_requests_create', summary='Ajukan swap',
@@ -198,7 +200,7 @@ annotate(
                        responses={201: SwapRequestSerializer, **errors(400, 409), **AUTH}),
 )
 annotate(
-    swaps.swap_request_detail,
+    swaps.SwapRequestDetailAPIView,
     get=extend_schema(tags=TAG_REQUESTS, operation_id='swap_requests_retrieve', summary='Detail request',
                       responses={200: SwapRequestSerializer, **errors(404), **AUTH}),
     put=extend_schema(tags=TAG_REQUESTS, operation_id='swap_requests_update', summary='Ubah request (pengaju)',
@@ -211,7 +213,7 @@ annotate(
                          responses={**NO_CONTENT, **errors(404, 409), **AUTH}),
 )
 annotate(
-    swaps.swap_request_respond,
+    swaps.SwapRequestRespondAPIView,
     post=extend_schema(
         tags=TAG_REQUESTS, operation_id='swap_requests_respond', summary='Terima / tolak request (pemilik)',
         request=inline_serializer('SwapRespondRequest', {
@@ -221,7 +223,7 @@ annotate(
     ),
 )
 annotate(
-    swaps.swap_request_confirm,
+    swaps.SwapRequestConfirmAPIView,
     post=extend_schema(
         tags=TAG_REQUESTS, operation_id='swap_requests_confirm', summary='Konfirmasi hasil pertukaran',
         request=inline_serializer('SwapConfirmRequest', {'choice': serializers.CharField()}),
@@ -229,7 +231,7 @@ annotate(
     ),
 )
 annotate(
-    swaps.swap_request_bulk_delete,
+    swaps.SwapRequestBulkDeleteAPIView,
     post=extend_schema(
         tags=TAG_REQUESTS, operation_id='swap_requests_bulk_delete', summary='Hapus banyak request',
         request=inline_serializer('BulkDeleteSwapRequest', {
@@ -239,7 +241,7 @@ annotate(
     ),
 )
 annotate(
-    swaps.swap_request_form_context,
+    swaps.SwapRequestFormContextAPIView,
     get=extend_schema(
         tags=TAG_REQUESTS, operation_id='swap_requests_form_context', summary='Data form ajukan/ubah swap',
         parameters=[
@@ -250,7 +252,7 @@ annotate(
     ),
 )
 annotate(
-    swaps.swap_request_item_requests,
+    swaps.SwapRequestItemRequestsAPIView,
     get=extend_schema(tags=TAG_REQUESTS, operation_id='swap_requests_for_item',
                       summary='Request untuk satu pakaian milikku', responses={200: OK_OBJECT, **errors(404), **AUTH}),
 )
@@ -282,7 +284,7 @@ extend_schema_view(get=extend_schema(
     parameters=[OpenApiParameter('q', str), PAGE], responses={200: CATALOG_PAGE, **AUTH},
 ))(home.LikedItemsAPIView)
 annotate(
-    home.like_toggle,
+    home.LikeToggleAPIView,
     post=extend_schema(
         tags=TAG_HOME, operation_id='like_toggle', summary='Suka / batal suka listing', request=None,
         responses={200: inline_serializer('LikeToggle', {
@@ -301,3 +303,53 @@ extend_schema_view(post=extend_schema(tags=TAG_ONBOARDING, operation_id='onboard
               request=OpenApiTypes.OBJECT, responses={200: OK_OBJECT, **errors(400), **AUTH}))(home.OnboardingSizesAPIView)
 extend_schema_view(post=extend_schema(tags=TAG_ONBOARDING, operation_id='onboarding_skip', summary='Lewati onboarding',
               request=None, responses={200: OK_OBJECT, **AUTH}))(home.OnboardingSkipAPIView)
+
+
+# ---------------------------------------------------------------- Autentikasi & Akun
+# Respons /auth/ memakai format {status, message, ...} seperti sebelumnya.
+
+TAG_AUTH = ['Autentikasi']
+CREDENTIALS = inline_serializer('Credentials', {
+    'username': serializers.CharField(), 'password': serializers.CharField(),
+})
+annotate(auth.LoginAPIView, post=extend_schema(
+    tags=TAG_AUTH, operation_id='auth_login', summary='Login, mendapat token', auth=[], request=CREDENTIALS,
+    responses={200: OK_OBJECT, 401: OpenApiResponse(OpenApiTypes.OBJECT, description='Username/password salah')},
+))
+annotate(auth.RegisterAPIView, post=extend_schema(
+    tags=TAG_AUTH, operation_id='auth_register', summary='Daftar akun baru', auth=[], request=OpenApiTypes.OBJECT,
+    responses={201: OK_OBJECT, 400: OpenApiResponse(OpenApiTypes.OBJECT, description='Data tidak valid')},
+))
+annotate(auth.LogoutAPIView, post=extend_schema(
+    tags=TAG_AUTH, operation_id='auth_logout', summary='Logout (hapus token)', request=None,
+    responses={204: OpenApiResponse(description='Token dicabut'), **AUTH},
+))
+annotate(auth.ProfileAPIView, get=extend_schema(
+    tags=TAG_AUTH, operation_id='auth_profile', summary='Profil pengguna yang login', responses={200: OK_OBJECT, **AUTH},
+))
+
+TAG_ACCOUNT = ['Akun']
+annotate(
+    account.EditProfileAPIView,
+    get=extend_schema(tags=TAG_ACCOUNT, operation_id='account_profile_form', summary='Data form edit profil',
+                      responses={200: OK_OBJECT, **AUTH}),
+    post=extend_schema(tags=TAG_ACCOUNT, operation_id='account_profile_update', summary='Simpan profil (multipart)',
+                       request={'multipart/form-data': OpenApiTypes.OBJECT},
+                       responses={200: OK_OBJECT, **errors(400), **AUTH}),
+)
+annotate(account.MyListingsAPIView, get=extend_schema(
+    tags=TAG_ACCOUNT, operation_id='account_my_listings', summary='Listing swap milik sendiri',
+    responses={200: OK_OBJECT, **AUTH},
+))
+annotate(account.ChangePasswordAPIView, post=extend_schema(
+    tags=TAG_ACCOUNT, operation_id='account_change_password', summary='Ganti password', request=OpenApiTypes.OBJECT,
+    responses={200: OK_OBJECT, **errors(400), **AUTH},
+))
+annotate(account.DeleteAccountAPIView, post=extend_schema(
+    tags=TAG_ACCOUNT, operation_id='account_delete', summary='Hapus akun', request=None,
+    responses={200: OK_OBJECT, **errors(400), **AUTH},
+))
+annotate(account.PublicProfileAPIView, get=extend_schema(
+    tags=TAG_ACCOUNT, operation_id='account_public_profile', summary='Profil publik pengguna', auth=[],
+    responses={200: OK_OBJECT, **errors(404)},
+))

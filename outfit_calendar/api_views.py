@@ -1,7 +1,5 @@
 from django.db.models import Prefetch
 from rest_framework import status
-from rest_framework.authentication import SessionAuthentication
-from rest_framework.decorators import api_view, authentication_classes, permission_classes
 from rest_framework.exceptions import NotFound
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -15,12 +13,11 @@ from .serializers import OutfitScheduleSerializer
 WORN_ITEMS = Prefetch('worn_items', queryset=ScheduledItem.objects.select_related('clothing_item', 'schedule'))
 
 
-class SessionAPIView(APIView):
-    authentication_classes = [SessionAuthentication]
+class AuthenticatedAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
 
-class OutfitScheduleListAPIView(SessionAPIView):
+class OutfitScheduleListAPIView(AuthenticatedAPIView):
     def get(self, request):
         schedules = OutfitSchedule.objects.filter(user=request.user).select_related('outfit').prefetch_related(WORN_ITEMS)
         return Response(OutfitScheduleSerializer(schedules, many=True, context={'request': request}).data)
@@ -32,7 +29,7 @@ class OutfitScheduleListAPIView(SessionAPIView):
                         status=status.HTTP_201_CREATED)
 
 
-class OutfitScheduleDetailAPIView(SessionAPIView):
+class OutfitScheduleDetailAPIView(AuthenticatedAPIView):
     def get_object(self, pk):
         try:
             return OutfitSchedule.objects.select_related('outfit').prefetch_related(WORN_ITEMS).get(
@@ -62,17 +59,3 @@ class OutfitScheduleDetailAPIView(SessionAPIView):
         schedule.delete()
         recompute_last_worn(item_ids)
         return Response(status=status.HTTP_204_NO_CONTENT)
-
-
-@api_view(['GET', 'POST'])
-@authentication_classes([SessionAuthentication])
-@permission_classes([IsAuthenticated])
-def schedule_list(request):
-    return OutfitScheduleListAPIView.as_view()(request._request)
-
-
-@api_view(['GET', 'PUT', 'PATCH', 'DELETE'])
-@authentication_classes([SessionAuthentication])
-@permission_classes([IsAuthenticated])
-def schedule_detail(request, pk):
-    return OutfitScheduleDetailAPIView.as_view()(request._request, pk=pk)

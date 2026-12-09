@@ -1,7 +1,5 @@
 from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import status
-from rest_framework.authentication import SessionAuthentication
-from rest_framework.decorators import api_view, authentication_classes, permission_classes
 from rest_framework.exceptions import NotFound
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -14,12 +12,11 @@ from .models import ClothingItem, Outfit
 from .serializers import ClothingItemSerializer, OutfitSerializer
 
 
-class SessionAPIView(APIView):
-    authentication_classes = [SessionAuthentication]
+class AuthenticatedAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
 
-class ClothingItemListAPIView(SessionAPIView):
+class ClothingItemListAPIView(AuthenticatedAPIView):
     def get(self, request):
         ClothingItem.objects.refresh_idle(request.user)
         return Response(ClothingItemSerializer(
@@ -35,7 +32,7 @@ class ClothingItemListAPIView(SessionAPIView):
                         status=status.HTTP_201_CREATED)
 
 
-class ClothingItemDetailAPIView(SessionAPIView):
+class ClothingItemDetailAPIView(AuthenticatedAPIView):
     def get_object(self, pk):
         try:
             return ClothingItem.objects.in_wardrobe(self.request.user).get(pk=pk)
@@ -89,7 +86,7 @@ class ClothingItemDetailAPIView(SessionAPIView):
         })
 
 
-class ClothingItemBulkDeleteAPIView(SessionAPIView):
+class ClothingItemBulkDeleteAPIView(AuthenticatedAPIView):
     """Aksi batch untuk UI Lemari; tetap menggunakan aturan model yang sama."""
 
     def post(self, request):
@@ -122,7 +119,7 @@ class ClothingItemBulkDeleteAPIView(SessionAPIView):
         })
 
 
-class OutfitListAPIView(SessionAPIView):
+class OutfitListAPIView(AuthenticatedAPIView):
     def get(self, request):
         outfits = Outfit.objects.filter(user=request.user).prefetch_related('items')
         return Response(OutfitSerializer(outfits, many=True, context={'request': request}).data)
@@ -134,7 +131,7 @@ class OutfitListAPIView(SessionAPIView):
                         status=status.HTTP_201_CREATED)
 
 
-class OutfitDetailAPIView(SessionAPIView):
+class OutfitDetailAPIView(AuthenticatedAPIView):
     def get_object(self, pk):
         try:
             return Outfit.objects.prefetch_related('items').get(pk=pk, user=self.request.user)
@@ -169,40 +166,3 @@ class OutfitDetailAPIView(SessionAPIView):
             'message': f'Outfit "{name}" sudah dihapus. Pakaiannya tetap ada di lemarimu.{note}',
             'total_outfits': Outfit.objects.filter(user=request.user).count(),
         })
-
-
-# Function-based wrappers mengikuti pola Tutorial 07. Class API di atas tetap
-# menjadi implementation layer agar aturan bisnis tidak diduplikasi.
-@api_view(['GET', 'POST'])
-@authentication_classes([SessionAuthentication])
-@permission_classes([IsAuthenticated])
-def clothing_item_list(request):
-    return ClothingItemListAPIView.as_view()(request._request)
-
-
-@api_view(['GET', 'PUT', 'PATCH', 'DELETE'])
-@authentication_classes([SessionAuthentication])
-@permission_classes([IsAuthenticated])
-def clothing_item_detail(request, pk):
-    return ClothingItemDetailAPIView.as_view()(request._request, pk=pk)
-
-
-@api_view(['POST'])
-@authentication_classes([SessionAuthentication])
-@permission_classes([IsAuthenticated])
-def clothing_item_bulk_delete(request):
-    return ClothingItemBulkDeleteAPIView.as_view()(request._request)
-
-
-@api_view(['GET', 'POST'])
-@authentication_classes([SessionAuthentication])
-@permission_classes([IsAuthenticated])
-def outfit_list(request):
-    return OutfitListAPIView.as_view()(request._request)
-
-
-@api_view(['GET', 'PUT', 'PATCH', 'DELETE'])
-@authentication_classes([SessionAuthentication])
-@permission_classes([IsAuthenticated])
-def outfit_detail(request, pk):
-    return OutfitDetailAPIView.as_view()(request._request, pk=pk)

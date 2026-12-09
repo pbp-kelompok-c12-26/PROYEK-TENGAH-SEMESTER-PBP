@@ -113,8 +113,8 @@ class ThrottleTests(APITestCase):
         self.assertEqual(body['error'], 'throttled')
         self.assertIn('Coba lagi dalam', body['detail'])
 
-    def test_wrapper_and_class_view_count_once(self):
-        # Wrapper @api_view memanggil class APIView lagi; kuota tidak boleh terpotong dua kali.
+    def test_each_request_counts_once(self):
+        # Satu request hanya memotong kuota satu kali.
         with self.rates(user='3/min'):
             codes = [self.client.get('/api/digital-wardrobe/items/').status_code for _ in range(4)]
         self.assertEqual(codes, [200, 200, 200, 429])
