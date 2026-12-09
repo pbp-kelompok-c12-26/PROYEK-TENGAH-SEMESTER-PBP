@@ -126,8 +126,13 @@ class OutfitSerializer(serializers.ModelSerializer):
         if len(items) > Outfit.MAX_ITEMS:
             raise serializers.ValidationError(f'Satu outfit maksimal {Outfit.MAX_ITEMS} pakaian.')
         existing_ids = set(self.instance.items.values_list('pk', flat=True)) if self.instance else set()
-        if any(item.user_id != user.id and item.pk not in existing_ids for item in items):
+        new_items = [item for item in items if item.pk not in existing_ids]
+        if any(item.user_id != user.id for item in new_items):
             raise serializers.ValidationError('Pakaian baru harus berasal dari lemarimu sendiri.')
+        # Sama dengan OutfitForm: pakaian yang sudah dihapus dari lemari tidak bisa ditambahkan,
+        # tetapi yang sudah ada di outfit ini tetap boleh dipertahankan saat outfit diedit.
+        if any(item.deleted_at is not None for item in new_items):
+            raise serializers.ValidationError('Pakaian yang sudah dihapus dari lemari tidak bisa ditambahkan ke outfit.')
         return items
 
     def create(self, validated_data):

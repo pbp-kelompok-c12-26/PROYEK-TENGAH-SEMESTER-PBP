@@ -23,6 +23,11 @@ class OutfitScheduleForm(forms.ModelForm):
         self.user = user
         self.fields['outfit'].queryset = Outfit.objects.filter(user=user).order_by('name')
         self.fields['outfit'].empty_label = 'Pilih outfit'
+        if self.instance.pk and self.instance.outfit_id is None:
+            # Jadwal lampau yang outfit-nya sudah dihapus: tanggal/catatan tetap bisa diedit
+            # tanpa memilih outfit baru (riwayat pakaiannya tetap).
+            self.fields['outfit'].required = False
+            self.fields['outfit'].empty_label = f'{self.instance.display_name} (outfit sudah dihapus)'
 
     def clean_date(self):
         tanggal = self.cleaned_data['date']

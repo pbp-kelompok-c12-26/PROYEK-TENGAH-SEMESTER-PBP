@@ -121,13 +121,13 @@ def schedule_detail(request, pk):
 @login_required(login_url='accounts:login')
 def schedule_update(request, pk):
     schedule = get_object_or_404(OutfitSchedule, pk=pk, user=request.user)
+    # Dicatat sebelum form divalidasi, karena is_valid() sudah mengisi instance dengan data baru.
+    old_outfit_id = schedule.outfit_id
     old_item_ids = list(schedule.worn_items.values_list('clothing_item_id', flat=True))
     form = OutfitScheduleForm(request.POST or None, instance=schedule, user=request.user)
     if request.method == 'POST' and form.is_valid():
         schedule = form.save()
-        schedule.save_snapshot()
-        # Tanggal/outfit bisa berubah: hitung ulang pakaian lama dan baru
-        recompute_last_worn(old_item_ids + list(schedule.worn_items.values_list('clothing_item_id', flat=True)))
+        schedule.refresh_after_edit(old_outfit_id, old_item_ids)
         messages.success(request, 'Jadwal outfit diperbarui.')
         return redirect('outfit_calendar:schedule_detail', pk=schedule.pk)
     return render(request, 'outfit_calendar/schedule_form.html', {
