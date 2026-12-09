@@ -175,6 +175,14 @@ class SwapRequestCreateSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({'requested_item_id': 'Kamu tidak bisa mengajukan swap untuk pakaianmu sendiri.'})
         if offered not in offerable_items(user):
             raise serializers.ValidationError({'offered_item_id': 'Pakaian yang ditawarkan tidak valid atau sedang dipakai request aktif.'})
+        # Sama dengan views.create & form-context: satu request aktif per pakaian yang diminta.
+        if SwapRequest.objects.filter(
+            requester=user, requested_item=requested,
+            status__in=(SwapRequest.PENDING, SwapRequest.AWAITING), requester_hidden=False,
+        ).exists():
+            raise serializers.ValidationError(
+                'Kamu sudah memiliki request aktif untuk pakaian ini. Lanjutkan dari detail request tersebut.'
+            )
         if SwapRequest.objects.filter(
             requester=user, requested_item=requested, offered_item=offered,
             status=SwapRequest.PENDING,

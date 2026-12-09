@@ -286,7 +286,10 @@ extend_schema_view(get=extend_schema(
 annotate(
     home.LikeToggleAPIView,
     post=extend_schema(
-        tags=TAG_HOME, operation_id='like_toggle', summary='Suka / batal suka listing', request=None,
+        tags=TAG_HOME, operation_id='like_toggle', summary='Suka / batal suka listing',
+        request=inline_serializer('LikeState', {
+            'liked': serializers.BooleanField(required=False, help_text='Status yang diinginkan; kosong = toggle'),
+        }),
         responses={200: inline_serializer('LikeToggle', {
             'liked': serializers.BooleanField(), 'like_count': serializers.IntegerField(),
         }), **errors(404), **AUTH},

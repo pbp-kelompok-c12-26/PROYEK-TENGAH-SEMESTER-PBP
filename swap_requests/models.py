@@ -213,21 +213,32 @@ class SwapRequest(models.Model):
 
     def confirm(self, user, choice):
         """Konfirmasi penyelesaian dari salah satu pihak (Selesai / Batalkan)."""
-        if self.role_of(user) == 'requester':
-            self.requester_confirmation = choice
-        else:
-            self.owner_confirmation = choice
-        if self.CANCEL in (self.requester_confirmation, self.owner_confirmation):
-            # Swap butuh persetujuan kedua pihak. Kalau salah satu membatalkan,
-            # pertukaran batal supaya kedua pakaian tidak terkunci selamanya.
-            self.status = self.REJECTED
-            self.responded_at = timezone.now()
-            self.record_status_change(actor=user)
-            self.save()
-        elif self.requester_confirmation == self.owner_confirmation == self.DONE:
-            self.complete(actor=user)
-        else:
-            self.save()
+        with transaction.atomic():
+            # Kunci baris dan baca konfirmasi terbaru dari database. Tanpa ini, dua pihak
+            # yang menekan "Selesai" hampir bersamaan (mis. dari web dan HP) bisa saling
+            # menimpa konfirmasi, sehingga swap tertahan di "Menunggu Pertukaran".
+            latest = SwapRequest.objects.select_for_update().get(pk=self.pk)
+            self.status = latest.status
+            self.requester_confirmation = latest.requester_confirmation
+            self.owner_confirmation = latest.owner_confirmation
+            if self.status != self.AWAITING:
+                return   # sudah selesai/dibatalkan oleh pihak lain
+
+            if self.role_of(user) == 'requester':
+                self.requester_confirmation = choice
+            else:
+                self.owner_confirmation = choice
+            if self.CANCEL in (self.requester_confirmation, self.owner_confirmation):
+                # Swap butuh persetujuan kedua pihak. Kalau salah satu membatalkan,
+                # pertukaran batal supaya kedua pakaian tidak terkunci selamanya.
+                self.status = self.REJECTED
+                self.responded_at = timezone.now()
+                self.record_status_change(actor=user)
+                self.save()
+            elif self.requester_confirmation == self.owner_confirmation == self.DONE:
+                self.complete(actor=user)
+            else:
+                self.save()
 
     def complete(self, actor=None):
         """Kedua pihak sudah konfirmasi: pakaian berpindah pemilik."""

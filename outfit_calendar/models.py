@@ -57,6 +57,20 @@ class OutfitSchedule(models.Model):
         """Tanggal hari ini/lampau = outfit dianggap sudah dipakai."""
         recompute_last_worn([w.clothing_item_id for w in self.worn_items.all()])
 
+    def refresh_after_edit(self, old_outfit_id, old_item_ids):
+        """Dipanggil setelah jadwal diedit (web maupun API).
+
+        Daftar pakaian (snapshot) hanya diperbarui kalau outfit diganti atau jadwalnya
+        masih di masa depan. Jadwal hari ini/lampau dengan outfit yang sama adalah
+        riwayat, jadi isinya tetap walaupun isi outfit sudah diubah. Jadwal yang
+        outfit-nya sudah dihapus juga tetap memakai snapshot lama.
+        """
+        outfit_changed = self.outfit_id != old_outfit_id
+        if self.outfit_id and (outfit_changed or self.date > date.today()):
+            self.save_snapshot()
+        # Tanggal atau outfit bisa berubah: hitung ulang pakaian lama dan baru.
+        recompute_last_worn(old_item_ids + list(self.worn_items.values_list('clothing_item_id', flat=True)))
+
 
 def recompute_last_worn(item_ids):
     """Hitung ulang last_worn_date dari jadwal (hari ini & sebelumnya) milik pemilik pakaian sekarang.

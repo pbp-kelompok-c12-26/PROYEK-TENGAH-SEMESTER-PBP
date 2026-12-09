@@ -91,15 +91,36 @@ class LikedItemsAPIView(APIView):
         ))
 
 
+def _wanted_like(value):
+    """Baca field opsional `liked` (true/false). None = tidak dikirim (toggle)."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str) and value.lower() in ('true', 'false'):
+        return value.lower() == 'true'
+    return None
+
+
 class LikeToggleAPIView(APIView):
+    """Suka / batal suka listing.
+
+    Klien sebaiknya mengirim `{"liked": true|false}` (status yang diinginkan), supaya
+    tampilan yang belum diperbarui (mis. sudah disukai dari perangkat lain) atau klik
+    ganda tidak membalik status. Tanpa field itu, status dibalik (toggle) seperti dulu.
+    """
     permission_classes = [IsAuthenticated]
 
     def post(self, request, listing_id):
         listing = get_object_or_404(ItemForSwap.objects.select_related('clothing_item'), pk=listing_id)
         liked = LikedSwapItem.objects.filter(user=request.user, listing=listing).first()
-        if liked:
-            liked.delete()
+        wanted = _wanted_like(request.data.get('liked'))
+        if wanted is None:
+            wanted = liked is None
+        if not wanted:
+            if liked:
+                liked.delete()
             is_liked = False
+        elif liked:
+            is_liked = True
         elif (listing.user_id != request.user.pk and listing.is_available
               and listing.clothing_item.deleted_at is None
               and listing.clothing_item.is_listed_for_swap):

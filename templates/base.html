@@ -269,9 +269,13 @@
             const submitButton = form.querySelector('[data-like-button]');
             if (submitButton) submitButton.disabled = true;
             try {
+                // Kirim status yang diinginkan (bukan sekadar toggle), supaya halaman yang belum
+                // diperbarui tidak membatalkan like yang sudah dibuat dari perangkat lain.
+                const body = new FormData(form);
+                body.append('liked', form.dataset.liked === 'true' ? 'false' : 'true');
                 const response = await fetch(form.action, {
                     method: 'POST',
-                    body: new FormData(form),
+                    body,
                     credentials: 'same-origin',
                     headers: {
                         'X-Requested-With': 'XMLHttpRequest',
