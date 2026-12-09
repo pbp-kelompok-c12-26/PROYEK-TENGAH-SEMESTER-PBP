@@ -1,0 +1,153 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% comment %}
+Halaman 404 SwapDrobe. Django otomatis memakai template ini (saat DEBUG = False, mis. di PWS)
+setiap kali halaman tidak ditemukan, misalnya membuka item / item swap / swap request yang sudah
+dihapus. Sebelumnya yang muncul halaman bawaan Django ("Not Found") tanpa tampilan SwapDrobe.
+{% endcomment %}
+
+{% block title %}Item tidak tersedia · Swapdrobe{% endblock %}
+
+{% block extra_css %}
+<style>
+    .sw-notfound {
+        display: flex;
+        justify-content: center;
+        padding: 2.5rem 1rem 4rem;
+    }
+
+    .sw-notfound__card {
+        position: relative;
+        width: 100%;
+        max-width: 34rem;
+        overflow: hidden;
+        border-radius: 1.5rem;
+        border: 1px solid rgba(215, 136, 178, .3);
+        background: var(--sw-white);
+        padding: 2rem 1.5rem 2.25rem;
+        text-align: center;
+        box-shadow: 0 10px 30px -12px rgba(23, 31, 99, .25);
+    }
+
+    /* Garis gradasi berry -> pink -> plum di atas kartu (sama dengan tab aktif). */
+    .sw-notfound__card::before {
+        content: "";
+        position: absolute;
+        inset: 0 0 auto;
+        height: 4px;
+        background: linear-gradient(to right, var(--sw-berry), #C65A86, #8F86D6);
+    }
+
+    .sw-notfound__art {
+        display: block;
+        width: 11rem;
+        max-width: 60%;
+        height: auto;
+        margin: 0 auto 1.25rem;
+    }
+
+    .sw-notfound__eyebrow {
+        display: inline-block;
+        margin-bottom: .75rem;
+        border-radius: 999px;
+        background: var(--sw-blush);
+        padding: .3rem .85rem;
+        font-size: .7rem;
+        font-weight: 600;
+        letter-spacing: .12em;
+        text-transform: uppercase;
+        color: var(--sw-berry);
+    }
+
+    .sw-notfound__title {
+        margin: 0 0 .6rem;
+        font-size: 1.6rem;
+        font-weight: 700;
+        line-height: 1.25;
+        color: var(--sw-navy);
+    }
+
+    .sw-notfound__text {
+        margin: 0 auto 1.75rem;
+        max-width: 26rem;
+        font-size: .9rem;
+        line-height: 1.6;
+        color: var(--sw-slate);
+    }
+
+    .sw-notfound__actions {
+        display: flex;
+        flex-direction: column;
+        gap: .75rem;
+    }
+
+    .sw-notfound__btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: .5rem;
+        min-height: 2.75rem;
+        border-radius: .9rem;
+        padding: 0 1.25rem;
+        font-size: .875rem;
+        font-weight: 600;
+        text-decoration: none;
+    }
+
+    .sw-notfound__btn--primary {
+        color: var(--sw-white);
+    }
+
+    .sw-notfound__btn--ghost {
+        border: 1px solid rgba(23, 31, 99, .15);
+        background: var(--sw-white);
+        color: var(--sw-navy);
+    }
+
+    .sw-notfound__btn--ghost:hover {
+        background: var(--sw-blush);
+    }
+
+    @media (min-width: 640px) {
+        .sw-notfound {
+            padding-top: 4rem;
+        }
+
+        .sw-notfound__card {
+            padding: 2.5rem 2.5rem 2.75rem;
+        }
+
+        .sw-notfound__title {
+            font-size: 1.9rem;
+        }
+
+        .sw-notfound__actions {
+            flex-direction: row;
+            justify-content: center;
+        }
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<section class="sw-notfound" aria-labelledby="notfound-title">
+    <div class="sw-notfound__card">
+        <img src="{% static 'images/burhan_onboarding.png' %}" alt="" class="sw-notfound__art">
+        <span class="sw-notfound__eyebrow">404 · Tidak tersedia</span>
+        <h1 id="notfound-title" class="sw-notfound__title">Item ini sudah tidak tersedia</h1>
+        <p class="sw-notfound__text">
+            Item yang kamu cari mungkin sudah dihapus oleh pemiliknya, sudah ditukar,
+            atau tautannya salah. Yuk, cari pakaian lain yang masih tersedia.
+        </p>
+        <div class="sw-notfound__actions">
+            <a href="{% url 'home:index' %}" class="sw-notfound__btn sw-notfound__btn--primary sw-btn-holo">
+                Jelajahi pakaian lain
+            </a>
+            <a href="{% url 'digital_wardrobe:index' %}"{% if not user.is_authenticated %} data-auth-required{% endif %} class="sw-notfound__btn sw-notfound__btn--ghost">
+                Ke Lemari Saya
+            </a>
+        </div>
+    </div>
+</section>
+{% endblock %}
