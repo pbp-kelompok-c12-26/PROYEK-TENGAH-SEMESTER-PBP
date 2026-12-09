@@ -1,5 +1,4 @@
 from django.contrib.auth.models import User
-from django.db import transaction
 from django.db.models import BooleanField, Exists, OuterRef, Q, Value
 from django.shortcuts import get_object_or_404, render, redirect
 from django.contrib import messages
@@ -16,6 +15,7 @@ from swap_requests.models import SwapRequest
 
 from .forms import RegisterForm, StyledPasswordChangeForm, UserProfileForm
 from .models import UserProfile
+from .services import delete_user_account
 
 def profile_stats(user):
     """Angka ringkasan di halaman Profil Saya (dipakai juga oleh API mobile)."""
@@ -118,15 +118,8 @@ def change_password(request):
 @require_POST
 def delete_account(request):
     user = request.user
-    with transaction.atomic():
-        active_requests = SwapRequest.objects.filter(
-            Q(requester=user) | Q(owner=user),
-            status__in=(SwapRequest.PENDING, SwapRequest.AWAITING),
-        )
-        for swap in active_requests:
-            swap.reject(actor=user)
-        logout(request)
-        user.delete()
+    logout(request)
+    delete_user_account(user)
     messages.success(request, "Akunmu telah berhasil dihapus.")
     return redirect("accounts:login")
 

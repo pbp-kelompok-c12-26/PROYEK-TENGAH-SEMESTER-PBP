@@ -497,7 +497,7 @@ class Phase6DeleteAccountTests(TestCase):
         self.assertContains(res_security, "Semua akan dihapus dan kamu akan langsung keluar")
         self.assertContains(res_security, reverse("accounts:delete_account"))
 
-    def test_delete_account_deletes_user_logs_out_and_unlocks_other_users_items(self):
+    def test_delete_account_logs_out_unlocks_items_and_keeps_other_users_swap_history(self):
         my_item = self._create_item(self.user, "Jaket Hapus", listed=True)
         ItemForSwap.objects.create(
             clothing_item=my_item,
@@ -522,6 +522,13 @@ class Phase6DeleteAccountTests(TestCase):
         self.assertRedirects(res, reverse("accounts:login"))
         self.assertContains(res, "Akunmu telah berhasil dihapus.")
         self.assertFalse(User.objects.filter(username="hapus_aku").exists())
-        self.assertFalse(SwapRequest.objects.filter(pk=swap.pk).exists())
+        # Riwayat swap pihak lain tetap ada (ditolak), pakaiannya tidak lagi terkunci.
+        swap.refresh_from_db()
+        self.assertEqual(swap.status, SwapRequest.REJECTED)
+        self.assertEqual(UserProfile.for_user(swap.owner).name, "Akun dihapus")
+        self.assertFalse(swap.owner.is_active)
         self.assertFalse(SwapRequest.objects.is_locked(other_item))
         self.assertTrue(ClothingItem.objects.filter(pk=other_item.pk, user=self.other).exists())
+        # Isi akun yang dihapus ikut hilang.
+        self.assertFalse(ClothingItem.objects.filter(pk=my_item.pk).exists())
+        self.assertFalse(ItemForSwap.objects.filter(user=swap.owner).exists())
