@@ -71,6 +71,7 @@ INSTALLED_APPS = [
     'django.contrib.messages',
     'django.contrib.staticfiles',
     'rest_framework',
+    'rest_framework.authtoken',   # tabel token login aplikasi mobile (Tutorial 10)
     'drf_spectacular',
     'corsheaders',
 
@@ -82,12 +83,15 @@ INSTALLED_APPS = [
     'home'
 ]
 
-# API SwapDrobe memakai sesi Django yang sama dengan halaman web.  Dengan
-# SessionAuthentication, DRF meminta token CSRF untuk semua request unsafe.
+# Autentikasi API (Tutorial 10):
+# - TokenAuthentication untuk aplikasi mobile (header `Authorization: Token <key>`).
+#   Ditaruh pertama supaya request tanpa token/token salah mendapat 401.
+# - SessionAuthentication untuk JavaScript halaman web (cookie sesi + token CSRF).
 TESTING = len(sys.argv) > 1 and sys.argv[1] == 'test'
 
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': [
+        'rest_framework.authentication.TokenAuthentication',
         'rest_framework.authentication.SessionAuthentication',
     ],
     'DEFAULT_PERMISSION_CLASSES': [
@@ -114,9 +118,10 @@ REST_FRAMEWORK = {
 SPECTACULAR_SETTINGS = {
     'TITLE': 'SwapDrobe API',
     'DESCRIPTION': (
-        'REST API SwapDrobe untuk aplikasi mobile Flutter. Autentikasi memakai sesi '
-        'Django (login lewat /auth/login/); request yang mengubah data wajib membawa '
-        'header X-CSRFToken. Semua error memakai format {ok, code, error, detail, errors}.'
+        'REST API SwapDrobe untuk aplikasi mobile Flutter. Autentikasi memakai token: '
+        'login lewat /auth/login/ (atau /auth/token/), lalu kirim header '
+        '"Authorization: Token <key>". Semua error /api/ memakai format '
+        '{ok, code, error, detail, errors}.'
     ),
     'VERSION': '1.0.0',
     'SERVE_INCLUDE_SCHEMA': False,

@@ -1,5 +1,5 @@
 """
-Endpoint JSON halaman akun untuk aplikasi mobile (selain login/register/logout).
+Endpoint DRF halaman akun untuk aplikasi mobile (selain login/register/logout).
 
 Logika & validasi sama persis dengan halaman web di accounts/views.py:
 - GET  /auth/profile/edit/       : data form Edit Profil + pilihan chip
@@ -8,14 +8,16 @@ Logika & validasi sama persis dengan halaman web di accounts/views.py:
 - POST /auth/delete/             : hapus akun (request aktif ditolak dulu)
 - GET  /auth/u/<username>/       : profil publik + pakaian yang ditawarkan
 
-Endpoint tulis tetap dicek CSRF (WardrobeApi mengirim X-CSRFToken).
+Autentikasi mengikuti DEFAULT_AUTHENTICATION_CLASSES: token dari aplikasi mobile
+(header Authorization: Token <key>) atau session dari halaman web.
 """
 from django.contrib.auth import logout, update_session_auth_hash
 from django.contrib.auth.models import User
 from django.db import transaction
 from django.db.models import BooleanField, Count, Exists, OuterRef, Q, Value
-from django.http import JsonResponse
-from django.views.decorators.http import require_GET, require_http_methods, require_POST
+from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.views import APIView
 
 from home.models import LikedSwapItem
 from items_for_swap.models import ItemForSwap
@@ -27,16 +29,10 @@ from .forms import StyledPasswordChangeForm, UserProfileForm
 from .models import CLOTHING_SIZE_CHOICES, SHOE_SIZE_CHOICES, STYLE_CHOICES, UserProfile
 
 
-def _login_required(request):
-    if request.user.is_authenticated:
-        return None
-    return JsonResponse(error_payload(401, {'detail': 'Kamu belum login.'}), status=401)
-
-
 def _invalid(form):
     """400 dengan format error standar API (PROJECTS/api_errors.py)."""
     errors = {field: [str(message) for message in messages] for field, messages in form.errors.items()}
-    return JsonResponse(error_payload(400, errors), status=400)
+    return Response(error_payload(400, errors), status=400)
 
 
 def _picture_url(request, profile):
@@ -105,97 +101,100 @@ def _edit_payload(request, profile):
     }
 
 
-@require_http_methods(['GET', 'POST'])
-def edit_profile(request):
-    denied = _login_required(request)
-    if denied:
-        return denied
-    profile = UserProfile.for_user(request.user)
-    if request.method == 'GET':
-        return JsonResponse(_edit_payload(request, profile))
+class EditProfileAPIView(APIView):
+    """GET data form Edit Profil, POST simpan (multipart, UserProfileForm)."""
+    permission_classes = [IsAuthenticated]
 
-    data = request.POST.copy()
-    # Mobile mengirim pilihan chip sebagai "casual,korean" (multipart Flutter
-    # tidak bisa mengulang key yang sama); web tetap memakai key berulang.
-    for field in ('preferred_styles', 'preferred_clothing_sizes', 'preferred_shoe_sizes'):
-        data.setlist(field, [
-            value.strip() for raw in data.getlist(field) for value in raw.split(',') if value.strip()
-        ])
-    form = UserProfileForm(data, request.FILES or None, instance=profile)
-    if not form.is_valid():
-        return _invalid(form)
-    form.save()
-    return JsonResponse({
-        'message': 'Profil berhasil diperbarui.',
-        **_edit_payload(request, profile),
-    })
+    def get(self, request):
+        profile = UserProfile.for_user(request.user)
+        return Response(_edit_payload(request, profile))
 
-
-@require_POST
-def change_password(request):
-    denied = _login_required(request)
-    if denied:
-        return denied
-    form = StyledPasswordChangeForm(request.user, request.POST)
-    if not form.is_valid():
-        return _invalid(form)
-    user = form.save()
-    update_session_auth_hash(request, user)
-    return JsonResponse({'message': 'Password berhasil diganti.'})
+    def post(self, request):
+        profile = UserProfile.for_user(request.user)
+        # request.POST: isian multipart tanpa file (file dibaca dari request.FILES).
+        data = request.POST.copy()
+        # Mobile mengirim pilihan chip sebagai "casual,korean" (multipart Flutter
+        # tidak bisa mengulang key yang sama); web tetap memakai key berulang.
+        for field in ('preferred_styles', 'preferred_clothing_sizes', 'preferred_shoe_sizes'):
+            data.setlist(field, [
+                value.strip() for raw in data.getlist(field) for value in raw.split(',') if value.strip()
+            ])
+        form = UserProfileForm(data, request.FILES or None, instance=profile)
+        if not form.is_valid():
+            return _invalid(form)
+        form.save()
+        return Response({
+            'message': 'Profil berhasil diperbarui.',
+            **_edit_payload(request, profile),
+        })
 
 
-@require_POST
-def delete_account(request):
-    denied = _login_required(request)
-    if denied:
-        return denied
-    user = request.user
-    with transaction.atomic():
-        active_requests = SwapRequest.objects.filter(
-            Q(requester=user) | Q(owner=user),
-            status__in=(SwapRequest.PENDING, SwapRequest.AWAITING),
-        )
-        for swap in active_requests:
-            swap.reject(actor=user)
-        logout(request)
-        user.delete()
-    return JsonResponse({'message': 'Akunmu telah berhasil dihapus.'})
+class ChangePasswordAPIView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        form = StyledPasswordChangeForm(request.user, request.data)
+        if not form.is_valid():
+            return _invalid(form)
+        user = form.save()
+        # Pengguna web tetap login setelah ganti password; token mobile tidak berubah.
+        update_session_auth_hash(request, user)
+        return Response({'message': 'Password berhasil diganti.'})
 
 
-@require_GET
-def public_profile(request, username):
-    target_user = User.objects.filter(username=username, is_active=True).first()
-    if target_user is None:
-        return JsonResponse(error_payload(404, {'detail': 'Pengguna tidak ditemukan.'}), status=404)
-    target_profile = UserProfile.for_user(target_user)
-    listings = _available_listings(request, target_user)
-    # Catatan privasi: phone_number tidak pernah dikirim di profil publik.
-    return JsonResponse({
-        **_public_data(request, target_user, target_profile),
-        'is_own_profile': request.user.is_authenticated and request.user.pk == target_user.pk,
-        'stats': {
-            'swap_count': len(listings),
-            'completed_swap_count': SwapRequest.objects.filter(
-                Q(requester=target_user) | Q(owner=target_user),
-                status=SwapRequest.COMPLETED,
-            ).count(),
-            'likes_received_count': LikedSwapItem.objects.filter(listing__user=target_user).count(),
-        },
-        'swap_listings': ItemForSwapSerializer(
-            listings, many=True, context={'request': request},
-        ).data,
-    })
+class DeleteAccountAPIView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        user = request.user
+        with transaction.atomic():
+            active_requests = SwapRequest.objects.filter(
+                Q(requester=user) | Q(owner=user),
+                status__in=(SwapRequest.PENDING, SwapRequest.AWAITING),
+            )
+            for swap in active_requests:
+                swap.reject(actor=user)
+            logout(request)
+            user.delete()   # token ikut terhapus (relasi CASCADE)
+        return Response({'message': 'Akunmu telah berhasil dihapus.'})
 
 
-@require_GET
-def my_listings(request):
+class PublicProfileAPIView(APIView):
+    """Profil publik: bisa dibuka tamu, jadi tidak wajib login."""
+    permission_classes = [AllowAny]
+
+    def get(self, request, username):
+        target_user = User.objects.filter(username=username, is_active=True).first()
+        if target_user is None:
+            return Response(error_payload(404, {'detail': 'Pengguna tidak ditemukan.'}), status=404)
+        target_profile = UserProfile.for_user(target_user)
+        listings = _available_listings(request, target_user)
+        # Catatan privasi: phone_number tidak pernah dikirim di profil publik.
+        return Response({
+            **_public_data(request, target_user, target_profile),
+            'is_own_profile': request.user.is_authenticated and request.user.pk == target_user.pk,
+            'stats': {
+                'swap_count': len(listings),
+                'completed_swap_count': SwapRequest.objects.filter(
+                    Q(requester=target_user) | Q(owner=target_user),
+                    status=SwapRequest.COMPLETED,
+                ).count(),
+                'likes_received_count': LikedSwapItem.objects.filter(listing__user=target_user).count(),
+            },
+            'swap_listings': ItemForSwapSerializer(
+                listings, many=True, context={'request': request},
+            ).data,
+        })
+
+
+class MyListingsAPIView(APIView):
     """Kartu "pakaian yang kamu tawarkan" di Profil Saya."""
-    denied = _login_required(request)
-    if denied:
-        return denied
-    listings = _available_listings(request, request.user)
-    return JsonResponse({
-        'swap_listings': ItemForSwapSerializer(
-            listings, many=True, context={'request': request},
-        ).data,
-    })
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        listings = _available_listings(request, request.user)
+        return Response({
+            'swap_listings': ItemForSwapSerializer(
+                listings, many=True, context={'request': request},
+            ).data,
+        })

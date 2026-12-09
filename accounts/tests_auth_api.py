@@ -1,8 +1,9 @@
-"""Test endpoint autentikasi JSON untuk aplikasi mobile (accounts/auth_views.py)."""
+"""Test endpoint autentikasi token untuk aplikasi mobile (accounts/auth_views.py)."""
 import json
 
 from django.contrib.auth.models import User
 from django.test import Client, TestCase
+from rest_framework.authtoken.models import Token
 
 from home.tests import WilayahAPIMixin
 
@@ -12,7 +13,7 @@ from .models import UserProfile
 class MobileAuthAPITests(WilayahAPIMixin, TestCase):
     def setUp(self):
         super().setUp()
-        # Seperti aplikasi mobile: tidak ada token CSRF yang dikirim
+        # Seperti aplikasi mobile: tidak ada cookie sesi maupun token CSRF
         self.client = Client(enforce_csrf_checks=True)
         self.user = User.objects.create_user(username='alice', password='Password123!')
         profile = UserProfile.for_user(self.user)
@@ -31,18 +32,52 @@ class MobileAuthAPITests(WilayahAPIMixin, TestCase):
         }
         return self.client.post('/auth/register/', json.dumps(data), content_type='application/json')
 
+    def login(self):
+        """Login seperti aplikasi, lalu kembalikan header Authorization untuk request berikutnya."""
+        response = self.client.post('/auth/login/', {'username': 'alice', 'password': 'Password123!'})
+        return {'HTTP_AUTHORIZATION': f"Token {response.json()['token']}"}
+
     # ---------- login ----------
-    def test_login_success_starts_session_without_csrf_token(self):
+    def test_login_returns_token_without_session(self):
         response = self.client.post('/auth/login/', {'username': 'alice', 'password': 'Password123!'})
         self.assertEqual(response.status_code, 200)
         body = response.json()
         self.assertTrue(body['status'])
+        self.assertEqual(body['token'], Token.objects.get(user=self.user).key)
         self.assertEqual(body['username'], 'alice')
         self.assertEqual(body['display_name'], 'Alice')
         self.assertIn('onboarding_completed', body)
-        self.assertIn('sessionid', response.cookies)
-        # Sesi yang sama dipakai API modul lain (GET tidak butuh CSRF)
-        self.assertEqual(self.client.get('/api/digital-wardrobe/items/').status_code, 200)
+        self.assertNotIn('sessionid', response.cookies)   # stateless: tidak membuat sesi
+
+    def test_login_accepts_json_body(self):
+        response = self.client.post(
+            '/auth/login/', json.dumps({'username': 'alice', 'password': 'Password123!'}),
+            content_type='application/json',
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json()['token'])
+
+    def test_login_reuses_same_token(self):
+        first = self.client.post('/auth/login/', {'username': 'alice', 'password': 'Password123!'})
+        second = self.client.post('/auth/login/', {'username': 'alice', 'password': 'Password123!'})
+        self.assertEqual(first.json()['token'], second.json()['token'])
+
+    def test_token_endpoint_from_tutorial(self):
+        response = self.client.post('/auth/token/', {'username': 'alice', 'password': 'Password123!'})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {'token': Token.objects.get(user=self.user).key})
+
+    def test_token_opens_other_api_including_writes_without_csrf(self):
+        auth = self.login()
+        self.assertEqual(self.client.get('/api/digital-wardrobe/items/', **auth).status_code, 200)
+        # Token tidak butuh CSRF, jadi POST dari aplikasi tidak ditolak 403.
+        response = self.client.post('/api/digital-wardrobe/outfits/', {'name': 'x'},
+                                    content_type='application/json', **auth)
+        self.assertEqual(response.status_code, 400)   # sampai ke validasi serializer
+
+    def test_invalid_token_is_rejected(self):
+        response = self.client.get('/api/digital-wardrobe/items/', HTTP_AUTHORIZATION='Token salah')
+        self.assertEqual(response.status_code, 401)
 
     def test_login_wrong_password(self):
         response = self.client.post('/auth/login/', {'username': 'alice', 'password': 'salah'})
@@ -71,6 +106,7 @@ class MobileAuthAPITests(WilayahAPIMixin, TestCase):
         self.assertEqual(profile.phone_number, '081299990000')
         self.assertEqual(profile.domicile_code, '3276')
         self.assertEqual(profile.domicile, 'Kota Depok, Jawa Barat')
+        self.assertNotIn('token', response.json())   # harus login dulu, sama seperti web
         # Akun baru langsung bisa login
         login = self.client.post('/auth/login/', {'username': 'bobby', 'password': 'Swapdrobe#2026'})
         self.assertEqual(login.status_code, 200)
@@ -98,22 +134,24 @@ class MobileAuthAPITests(WilayahAPIMixin, TestCase):
         self.assertEqual(response.status_code, 400)
 
     # ---------- logout ----------
-    def test_logout_ends_session(self):
-        self.client.post('/auth/login/', {'username': 'alice', 'password': 'Password123!'})
-        response = self.client.get('/auth/logout/')
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()['username'], 'alice')
-        self.assertEqual(self.client.get('/api/digital-wardrobe/items/').status_code, 403)
+    def test_logout_revokes_token(self):
+        auth = self.login()
+        response = self.client.post('/auth/logout/', **auth)
+        self.assertEqual(response.status_code, 204)
+        self.assertFalse(Token.objects.filter(user=self.user).exists())
+        self.assertEqual(self.client.get('/api/digital-wardrobe/items/', **auth).status_code, 401)
 
-    def test_logout_without_session(self):
-        response = self.client.post('/auth/logout/')
-        self.assertEqual(response.status_code, 401)
-        self.assertFalse(response.json()['status'])
+    def test_logout_requires_post(self):
+        auth = self.login()
+        self.assertEqual(self.client.get('/auth/logout/', **auth).status_code, 405)
+
+    def test_logout_without_token(self):
+        self.assertEqual(self.client.post('/auth/logout/').status_code, 401)
 
     # ---------- keamanan ----------
-    def test_other_api_writes_still_require_csrf(self):
-        """csrf_exempt hanya untuk login/register/logout, bukan API modul lain."""
-        self.client.post('/auth/login/', {'username': 'alice', 'password': 'Password123!'})
+    def test_web_session_writes_still_require_csrf(self):
+        """Halaman web tetap memakai session, jadi request tulis tanpa CSRF ditolak."""
+        self.client.login(username='alice', password='Password123!')
         response = self.client.post('/api/digital-wardrobe/outfits/', {'name': 'x'}, content_type='application/json')
         self.assertEqual(response.status_code, 403)
 
@@ -130,7 +168,7 @@ class MobileAuthAPITests(WilayahAPIMixin, TestCase):
     def test_profile_requires_login(self):
         response = self.client.get('/auth/profile/')
         self.assertEqual(response.status_code, 401)
-        self.assertFalse(response.json()['status'])
+        self.assertFalse(response.json()['ok'])
 
     def test_profile_returns_identity_preferences_and_stats(self):
         profile = UserProfile.for_user(self.user)
@@ -140,9 +178,9 @@ class MobileAuthAPITests(WilayahAPIMixin, TestCase):
         profile.preferred_clothing_sizes = ['M']
         profile.preferred_shoe_sizes = [40]
         profile.save()
-        self.client.post('/auth/login/', {'username': 'alice', 'password': 'Password123!'})
+        auth = self.login()
 
-        response = self.client.get('/auth/profile/')
+        response = self.client.get('/auth/profile/', **auth)
         self.assertEqual(response.status_code, 200)
         body = response.json()
         self.assertTrue(body['status'])

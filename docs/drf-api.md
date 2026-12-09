@@ -4,21 +4,27 @@ Semua endpoint API berada di bawah `/api/` dan menggunakan JSON. Unggahan foto
 tetap menggunakan `multipart/form-data`. Tidak ada perubahan model atau migrasi
 untuk API ini.
 
-API routes menggunakan function-based DRF views dengan wrapper decorator
-`@api_view`, `@authentication_classes([SessionAuthentication])`, dan
-`@permission_classes(...)` mengikuti pola Tutorial 07. Class-based handlers di
-bawahnya hanya menjadi implementation layer untuk reuse aturan bisnis SwapDrobe.
+Setiap endpoint adalah class `APIView` DRF yang langsung didaftarkan di
+`api_urls.py` lewat `SomeAPIView.as_view()` (tanpa function wrapper).
 
 ## Autentikasi dan CSRF
 
-API menggunakan `SessionAuthentication`, sehingga sesi login yang sama dengan
-halaman SwapDrobe dipakai kembali. Endpoint katalog listing dapat dibaca tanpa
-login; semua endpoint wardrobe, outfit, kalender, dan swap request memerlukan
-sesi login.
+Mengikuti Tutorial 10, `DEFAULT_AUTHENTICATION_CLASSES` berisi:
+
+1. `TokenAuthentication` untuk aplikasi mobile. Login lewat `POST /auth/login/`
+   (atau `POST /auth/token/`, view bawaan `obtain_auth_token`), lalu kirim header
+   `Authorization: Token <key>` di setiap request. `POST /auth/logout/` menghapus
+   token (204). Request tanpa token/token salah mendapat `401`.
+2. `SessionAuthentication` untuk JavaScript halaman web, yang memakai sesi login
+   yang sama dengan halaman SwapDrobe.
+
+View tidak menulis `authentication_classes` sendiri supaya setting global ini
+berlaku. Endpoint katalog listing dapat dibaca tanpa login; semua endpoint
+wardrobe, outfit, kalender, dan swap request memerlukan login.
 
 Untuk `POST`, `PUT`, `PATCH`, dan `DELETE` dari browser, kirim cookie sesi dan
-header `X-CSRFToken` dari token `{% csrf_token %}`/cookie CSRF. Jangan gunakan
-`csrf_exempt`.
+header `X-CSRFToken` dari token `{% csrf_token %}`/cookie CSRF. Request dengan
+token tidak memerlukan CSRF. Jangan gunakan `csrf_exempt`.
 
 ## Dokumentasi interaktif (OpenAPI)
 
@@ -68,7 +74,6 @@ DRF throttling (`PROJECTS/throttles.py`), batas bisa diubah lewat env:
 | User login, request tulis (POST/PUT/PATCH/DELETE) | 30/menit | `API_RATE_USER_WRITE` |
 
 Melebihi batas → `429` dengan header `Retry-After` dan `error: "throttled"`.
-Wrapper `@api_view` yang memanggil class view lagi hanya dihitung satu kali.
 
 ## Endpoint
 
@@ -91,8 +96,11 @@ Wrapper `@api_view` yang memanggil class view lagi hanya dihitung satu kali.
 | GET | `/api/home/liked/` | Pakaian yang disukai |
 | POST | `/api/home/items-for-swap/<id>/like/` | Suka / batal suka listing |
 
-Endpoint akun mobile (`/auth/profile/edit/`, `/auth/password/`, `/auth/delete/`,
-`/auth/u/<username>/`) ada di `accounts/account_api.py` dan memakai format error
+Endpoint autentikasi (`/auth/login/`, `/auth/token/`, `/auth/register/`,
+`/auth/logout/`, `/auth/profile/`) ada di `accounts/auth_views.py`, sedangkan
+endpoint akun mobile (`/auth/profile/edit/`, `/auth/profile/listings/`,
+`/auth/password/`, `/auth/delete/`, `/auth/u/<username>/`) ada di
+`accounts/account_api.py`. Semuanya class `APIView` DRF dan memakai format error
 yang sama.
 
 Field server-managed—pemilik pakaian/listing, status dan waktu swap, status

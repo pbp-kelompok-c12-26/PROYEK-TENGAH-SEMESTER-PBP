@@ -1,8 +1,6 @@
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db.models import BooleanField, Count, Exists, OuterRef, Value
 from rest_framework import status
-from rest_framework.authentication import SessionAuthentication
-from rest_framework.decorators import api_view, authentication_classes, permission_classes
 from rest_framework.exceptions import NotFound, PermissionDenied
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
@@ -21,7 +19,6 @@ def is_publicly_available(listing):
 
 
 class ListingListAPIView(APIView):
-    authentication_classes = [SessionAuthentication]
     permission_classes = [AllowAny]
 
     def get(self, request):
@@ -46,7 +43,6 @@ class ListingListAPIView(APIView):
 
 
 class MyListingListAPIView(APIView):
-    authentication_classes = [SessionAuthentication]
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
@@ -56,7 +52,6 @@ class MyListingListAPIView(APIView):
 
 class CandidateListAPIView(APIView):
     """Pilihan "Tambahkan pakaian" pada form tambah (sama dengan ItemForSwapForm)."""
-    authentication_classes = [SessionAuthentication]
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
@@ -74,7 +69,6 @@ class CandidateListAPIView(APIView):
 
 
 class ListingDetailAPIView(APIView):
-    authentication_classes = [SessionAuthentication]
     permission_classes = [AllowAny]
 
     def get_object(self, pk, for_write=False):
@@ -159,31 +153,3 @@ class ListingDetailAPIView(APIView):
         except DjangoValidationError as error:
             return Response({'detail': ' '.join(error.messages)}, status=409)
         return Response(status=status.HTTP_204_NO_CONTENT)
-
-
-@api_view(['GET', 'POST'])
-@authentication_classes([SessionAuthentication])
-@permission_classes([AllowAny])
-def listing_list(request):
-    return ListingListAPIView.as_view()(request._request)
-
-
-@api_view(['GET'])
-@authentication_classes([SessionAuthentication])
-@permission_classes([IsAuthenticated])
-def my_listing_list(request):
-    return MyListingListAPIView.as_view()(request._request)
-
-
-@api_view(['GET'])
-@authentication_classes([SessionAuthentication])
-@permission_classes([IsAuthenticated])
-def candidate_list(request):
-    return CandidateListAPIView.as_view()(request._request)
-
-
-@api_view(['GET', 'PUT', 'PATCH', 'DELETE'])
-@authentication_classes([SessionAuthentication])
-@permission_classes([AllowAny])
-def listing_detail(request, pk):
-    return ListingDetailAPIView.as_view()(request._request, pk=pk)

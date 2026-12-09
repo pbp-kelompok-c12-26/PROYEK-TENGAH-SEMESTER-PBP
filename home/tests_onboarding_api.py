@@ -20,8 +20,8 @@ class OnboardingAPITests(TestCase):
 
     def test_requires_login(self):
         self.client.logout()
-        self.assertEqual(self.client.get('/api/home/onboarding/').status_code, 403)
-        self.assertEqual(self.client.post('/api/home/onboarding/skip/').status_code, 403)
+        self.assertEqual(self.client.get('/api/home/onboarding/').status_code, 401)
+        self.assertEqual(self.client.post('/api/home/onboarding/skip/').status_code, 401)
 
     def test_get_returns_profile_and_marks_onboarding_shown(self):
         self.assertFalse(self.profile().onboarding_completed)

@@ -2,8 +2,6 @@ from django.core.paginator import Paginator
 from django.db.models import BooleanField, Count, Exists, OuterRef, Q, Value
 from django.http import QueryDict
 from django.shortcuts import get_object_or_404
-from rest_framework.authentication import SessionAuthentication
-from rest_framework.decorators import api_view, authentication_classes, permission_classes
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -32,7 +30,6 @@ def _page_payload(request, page, results):
 class CatalogAPIView(APIView):
     """GET katalog Jelajahi: ?q, location, category, gender, size, color, condition,
     shoe_min, shoe_max, sort, page (sama dengan home:index)."""
-    authentication_classes = [SessionAuthentication]
     permission_classes = [AllowAny]
 
     def get(self, request):
@@ -64,7 +61,6 @@ class CatalogAPIView(APIView):
 
 class LikedItemsAPIView(APIView):
     """GET Pakaian Disukai: ?q, page (sama dengan home:liked_items)."""
-    authentication_classes = [SessionAuthentication]
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
@@ -96,7 +92,6 @@ class LikedItemsAPIView(APIView):
 
 
 class LikeToggleAPIView(APIView):
-    authentication_classes = [SessionAuthentication]
     permission_classes = [IsAuthenticated]
 
     def post(self, request, listing_id):
@@ -116,13 +111,6 @@ class LikeToggleAPIView(APIView):
             'liked': is_liked,
             'like_count': LikedSwapItem.objects.filter(listing=listing).count(),
         })
-
-
-@api_view(['POST'])
-@authentication_classes([SessionAuthentication])
-@permission_classes([IsAuthenticated])
-def like_toggle(request, listing_id):
-    return LikeToggleAPIView.as_view()(request._request, listing_id=listing_id)
 
 
 # ---------- Onboarding untuk aplikasi mobile ----------
@@ -160,7 +148,6 @@ class OnboardingAPIView(APIView):
     (accounts.views.login_user), supaya tidak muncul lagi walau ditutup di tengah jalan.
     Aplikasi mobile membuka endpoint ini tepat setelah login pertama, jadi ditandai di sini.
     """
-    authentication_classes = [SessionAuthentication]
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
@@ -173,7 +160,6 @@ class OnboardingAPIView(APIView):
 
 class OnboardingProfileAPIView(APIView):
     """POST langkah Set Up Profil (multipart: display_name, bio, preferred_styles, profile_picture)."""
-    authentication_classes = [SessionAuthentication]
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
@@ -191,7 +177,6 @@ class OnboardingProfileAPIView(APIView):
 
 class OnboardingSizesAPIView(APIView):
     """POST langkah Preferensi Ukuran (JSON). Setelah ini onboarding selesai."""
-    authentication_classes = [SessionAuthentication]
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
@@ -213,7 +198,6 @@ class OnboardingSizesAPIView(APIView):
 
 class OnboardingSkipAPIView(APIView):
     """POST tombol "Lewati". Tetap dianggap selesai supaya tidak muncul lagi."""
-    authentication_classes = [SessionAuthentication]
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
