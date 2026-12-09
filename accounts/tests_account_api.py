@@ -88,6 +88,76 @@ class AccountAPITests(WilayahAPIMixin, TestCase):
         self.assertFalse(User.objects.filter(username='alice').exists())
         self.assertEqual(self.client.get('/auth/profile/edit/').status_code, 401)
 
+    def test_delete_account_with_swap_history_keeps_history_for_other_party(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        from digital_wardrobe.models import ClothingItem, Outfit
+        from items_for_swap.models import ItemForSwap
+        from swap_requests.models import SwapRequest, SwapRequestNotification
+
+        gif = (b'GIF89a\x01\x00\x01\x00\x80\x00\x00\x00\x00\x00\xff\xff\xff!\xf9\x04'
+               b'\x01\x00\x00\x00\x00,\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;')
+
+        def item(owner, name):
+            return ClothingItem.objects.create(
+                user=owner, name=name, category='top', size='M', gender='unisex',
+                condition='good', color='black',
+                image=SimpleUploadedFile(f'{name}.gif', gif, content_type='image/gif'))
+
+        bob = User.objects.create_user(username='bob', password='Password123!')
+        mine, theirs = item(self.user, 'Jaket Alice'), item(bob, 'Kaos Bob')
+        ItemForSwap.list_item(mine, self.user, meeting_location='Depok')
+        done = SwapRequest.objects.create(
+            requester=bob, owner=self.user, requested_item=mine, offered_item=theirs,
+            requested_item_name=mine.name, offered_item_name=theirs.name)
+        done.accept()
+        done.confirm(bob, SwapRequest.DONE)
+        done.confirm(self.user, SwapRequest.DONE)
+        kept = item(self.user, 'Celana Alice')
+        outfit = Outfit.objects.create(user=self.user, name='Kuliah')
+        outfit.items.set([kept])
+        pending = SwapRequest.objects.create(
+            requester=self.user, owner=bob, requested_item=theirs, offered_item=kept,
+            requested_item_name=theirs.name, offered_item_name=kept.name)
+
+        self.login()
+        response = self.client.post('/auth/delete/')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()['message'], 'Akunmu telah berhasil dihapus.')
+
+        # Riwayat Bima tetap ada; request aktif ditolak dan Bima mendapat notifikasinya.
+        done.refresh_from_db()
+        pending.refresh_from_db()
+        self.assertEqual(done.status, SwapRequest.COMPLETED)
+        self.assertEqual(pending.status, SwapRequest.REJECTED)
+        self.assertTrue(SwapRequestNotification.objects.filter(
+            swap_request=pending, recipient=bob, status=SwapRequest.REJECTED).exists())
+        self.assertTrue(ClothingItem.objects.filter(pk=mine.pk, user=bob).exists())
+        bob_client = self.client_class()
+        bob_client.defaults['HTTP_AUTHORIZATION'] = f'Token {Token.objects.create(user=bob).key}'
+        rows = bob_client.get('/api/swap-requests/').json()
+        self.assertEqual({row['id'] for row in rows}, {done.pk, pending.pk})
+        detail = bob_client.get(f'/api/swap-requests/{done.pk}/').json()
+        self.assertEqual(detail['owner_profile']['name'], 'Akun dihapus')
+        self.assertEqual(bob_client.get('/auth/u/bob/').json()['stats']['completed_swap_count'], 1)
+
+        # Akun yang dihapus: data pribadi & isinya hilang, tidak bisa login, username bebas.
+        deleted = User.objects.get(pk=self.user.pk)
+        self.assertFalse(deleted.is_active)
+        self.assertFalse(deleted.has_usable_password())
+        self.assertNotEqual(deleted.username, 'alice')
+        profile = UserProfile.objects.get(user=deleted)
+        self.assertIsNone(profile.phone_number)
+        self.assertEqual(profile.bio, '')
+        self.assertFalse(ClothingItem.objects.filter(user=deleted).exists())
+        self.assertFalse(Outfit.objects.filter(user=deleted).exists())
+        self.assertFalse(Token.objects.filter(user=deleted).exists())
+        self.assertEqual(self.client.get('/auth/profile/edit/').status_code, 401)
+        self.assertEqual(self.client_class().get(f'/auth/u/{deleted.username}/').status_code, 404)
+        login = self.client_class().post('/auth/login/', {'username': 'alice', 'password': 'Password123!'})
+        self.assertEqual(login.status_code, 401)
+        self.assertTrue(User.objects.create_user(username='alice', password='Password123!').is_active)
+
     def test_public_profile_hides_phone_number(self):
         response = self.client.get('/auth/u/alice/')
         self.assertEqual(response.status_code, 200)

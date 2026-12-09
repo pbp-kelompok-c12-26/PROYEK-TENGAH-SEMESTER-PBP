@@ -13,7 +13,6 @@ Autentikasi mengikuti DEFAULT_AUTHENTICATION_CLASSES: token dari aplikasi mobile
 """
 from django.contrib.auth import logout, update_session_auth_hash
 from django.contrib.auth.models import User
-from django.db import transaction
 from django.db.models import BooleanField, Count, Exists, OuterRef, Q, Value
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
@@ -27,6 +26,7 @@ from swap_requests.models import SwapRequest
 
 from .forms import StyledPasswordChangeForm, UserProfileForm
 from .models import CLOTHING_SIZE_CHOICES, SHOE_SIZE_CHOICES, STYLE_CHOICES, UserProfile
+from .services import delete_user_account
 
 
 def _invalid(form):
@@ -147,15 +147,9 @@ class DeleteAccountAPIView(APIView):
 
     def post(self, request):
         user = request.user
-        with transaction.atomic():
-            active_requests = SwapRequest.objects.filter(
-                Q(requester=user) | Q(owner=user),
-                status__in=(SwapRequest.PENDING, SwapRequest.AWAITING),
-            )
-            for swap in active_requests:
-                swap.reject(actor=user)
-            logout(request)
-            user.delete()   # token ikut terhapus (relasi CASCADE)
+        logout(request)
+        # Token ikut terhapus; riwayat swap pihak lain tetap utuh (accounts/services.py).
+        delete_user_account(user)
         return Response({'message': 'Akunmu telah berhasil dihapus.'})
 
 
